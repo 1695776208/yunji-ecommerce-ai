@@ -1,0 +1,468 @@
+/* ---------- 顶部品牌与搜索 ---------- */
+.topbar {
+  padding: 12rpx 28rpx 22rpx;
+  background: var(--bg);
+}
+
+.brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18rpx;
+}
+
+.brand-title {
+  font-size: 32rpx;
+  font-weight: 800;
+  letter-spacing: 3rpx;
+  color: var(--brand);
+}
+
+.brand-pill {
+  padding: 4rpx 16rpx;
+  border-radius: 999rpx;
+  background: var(--gold-soft);
+  border: 1rpx solid var(--gold-border);
+  color: var(--gold-deep);
+  font-size: 20rpx;
+  font-weight: 600;
+  letter-spacing: 1rpx;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  height: 76rpx;
+  padding: 0 10rpx 0 26rpx;
+  border-radius: 999rpx;
+  background: #ffffff;
+  border: 1rpx solid #e7e4dc;
+  box-shadow: 0 6rpx 20rpx rgba(20, 23, 31, 0.04);
+}
+
+.search-icon {
+  font-size: 30rpx;
+  color: var(--gold-deep);
+}
+
+.search-ph {
+  flex: 1;
+  color: var(--muted);
+  font-size: 25rpx;
+}
+
+.search-btn {
+  padding: 0 28rpx;
+  height: 58rpx;
+  line-height: 58rpx;
+  border-radius: 999rpx;
+  background: var(--brand);
+  color: #f9eedb;
+  font-size: 23rpx;
+  font-weight: 600;
+}
+
+/* ---------- 画廊级轮播 ---------- */
+.banner {
+  height: 410rpx;
+  margin: 4rpx 28rpx 0;
+  border-radius: 28rpx;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+.banner-item {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.banner-img {
+  width: 100%;
+  height: 100%;
+}
+
+.banner-mask {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 62%;
+  background: linear-gradient(to top, rgba(16, 19, 28, 0.84) 0%, rgba(16, 19, 28, 0.25) 55%, rgba(16, 19, 28, 0) 100%);
+}
+
+.banner-badge {
+  position: absolute;
+  left: 26rpx;
+  top: 24rpx;
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  background: rgba(20, 23, 31, 0.62);
+  border: 1rpx solid rgba(243, 216, 168, 0.45);
+  color: #f3d8a8;
+  font-size: 19rpx;
+  letter-spacing: 1.5rpx;
+  font-weight: 600;
+}
+
+.banner-info {
+  position: absolute;
+  left: 28rpx;
+  right: 28rpx;
+  bottom: 34rpx;
+  color: #ffffff;
+}
+
+.banner-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  line-height: 42rpx;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.banner-price {
+  display: flex;
+  align-items: baseline;
+  gap: 16rpx;
+  margin-top: 10rpx;
+}
+
+.banner-price .price {
+  color: #f5dfb8;
+  font-size: 40rpx;
+}
+
+.banner-sales {
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+/* ---------- 黑金概览条 ---------- */
+.stats-bar {
+  display: flex;
+  align-items: center;
+  margin-top: 8rpx;
+  padding: 26rpx 0;
+  border-radius: 26rpx;
+  background: linear-gradient(135deg, #171a24 0%, #272d3f 100%);
+  border: 1rpx solid rgba(212, 175, 114, 0.25);
+  box-shadow: 0 12rpx 32rpx rgba(20, 23, 31, 0.16);
+}
+
+.stat {
+  flex: 1;
+  text-align: center;
+}
+
+.stat-num {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 46rpx;
+  font-family: 'DIN Alternate', -apple-system, sans-serif;
+}
+
+.stat-num.gold {
+  color: #e9c78d;
+}
+
+.stat-label {
+  font-size: 21rpx;
+  color: rgba(255, 255, 255, 0.66);
+  margin-top: 4rpx;
+  letter-spacing: 0.5rpx;
+}
+
+.stat-divider {
+  width: 1rpx;
+  height: 50rpx;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* ---------- 区块标题 ---------- */
+.section {
+  margin-top: 38rpx;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 20rpx;
+}
+
+.section-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 12rpx;
+}
+
+.section-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.section-en {
+  font-size: 19rpx;
+  letter-spacing: 2rpx;
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.section-more {
+  font-size: 24rpx;
+  color: var(--gold-deep);
+  font-weight: 500;
+}
+
+/* ---------- 品类胶囊区 ---------- */
+.cats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-column-gap: 16rpx;
+  grid-row-gap: 16rpx;
+  gap: 16rpx;
+}
+
+.cat {
+  box-sizing: border-box;
+  width: 100%;
+  background: var(--card);
+  border-radius: 22rpx;
+  padding: 24rpx 8rpx 20rpx;
+  text-align: center;
+  border: 1rpx solid rgba(20, 23, 31, 0.05);
+  box-shadow: var(--shadow-sm);
+}
+
+.cat-icon {
+  width: 72rpx;
+  height: 72rpx;
+  margin: 0 auto 12rpx;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #fbf4e7, #f2e2c4);
+  border: 1rpx solid var(--gold-border);
+  color: var(--gold-deep);
+  font-size: 30rpx;
+  font-weight: 700;
+  line-height: 70rpx;
+}
+
+.cat-name {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cat-count {
+  font-size: 20rpx;
+  color: var(--muted);
+  margin-top: 4rpx;
+}
+
+/* ---------- 热销横滑 ---------- */
+.hot-scroll {
+  display: flex;
+  white-space: nowrap;
+  height: 416rpx;
+}
+
+.hot-item {
+  flex-shrink: 0;
+  width: 248rpx;
+  margin-right: 20rpx;
+  background: var(--card);
+  border-radius: 24rpx;
+  overflow: hidden;
+  border: 1rpx solid rgba(20, 23, 31, 0.045);
+  box-shadow: var(--shadow-sm);
+}
+
+.hot-img-wrap {
+  position: relative;
+  width: 248rpx;
+  height: 248rpx;
+  background: #eeece6;
+}
+
+.hot-img {
+  width: 100%;
+  height: 100%;
+}
+
+.hot-rank {
+  position: absolute;
+  left: 12rpx;
+  top: 12rpx;
+  padding: 3rpx 12rpx;
+  border-radius: 999rpx;
+  background: rgba(20, 23, 31, 0.78);
+  color: #f3d8a8;
+  font-size: 18rpx;
+  font-weight: 700;
+  letter-spacing: 0.8rpx;
+}
+
+.hot-title {
+  padding: 14rpx 16rpx 0;
+  font-size: 24rpx;
+  font-weight: 500;
+  line-height: 34rpx;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  height: 68rpx;
+}
+
+.hot-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10rpx 16rpx 16rpx;
+}
+
+.hot-sales {
+  font-size: 20rpx;
+  color: var(--muted);
+}
+
+/* ---------- 双列精品画廊网格 ---------- */
+.goods-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: stretch;
+}
+
+.goods-card {
+  box-sizing: border-box;
+  width: calc(50% - 10rpx);
+  margin-bottom: 20rpx;
+  background: var(--card);
+  border-radius: 24rpx;
+  overflow: hidden;
+  border: 1rpx solid rgba(20, 23, 31, 0.05);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+}
+
+.goods-hover {
+  opacity: 0.9;
+}
+
+.goods-cover-wrap {
+  position: relative;
+  width: 100%;
+  height: 332rpx;
+  background: #eeece6;
+}
+
+.goods-cover {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.goods-img-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #a6a298;
+  font-size: 22rpx;
+}
+
+.goods-plat {
+  position: absolute;
+  left: 14rpx;
+  bottom: 14rpx;
+  padding: 3rpx 14rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--text);
+  font-size: 19rpx;
+  font-weight: 500;
+}
+
+.goods-body {
+  box-sizing: border-box;
+  padding: 16rpx 16rpx 18rpx;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.goods-title {
+  font-size: 25rpx;
+  font-weight: 600;
+  line-height: 36rpx;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-height: 72rpx;
+}
+
+.goods-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 14rpx;
+  gap: 8rpx;
+}
+
+.goods-foot .price {
+  font-size: 32rpx;
+  white-space: nowrap;
+}
+
+.goods-foot .tag {
+  font-size: 20rpx;
+  padding: 3rpx 12rpx;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.index-pager {
+  margin-top: 12rpx;
+}
+
+/* ---------- 骨架屏（双列） ---------- */
+.sk-list {
+  margin-top: 32rpx;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.sk-card {
+  box-sizing: border-box;
+  width: calc(50% - 10rpx);
+  margin-bottom: 20rpx;
+  background: var(--card);
+  border-radius: 24rpx;
+  overflow: hidden;
+  border: 1rpx solid rgba(20, 23, 31, 0.045);
+}
+
+.sk-img {
+  width: 100%;
+  height: 320rpx;
+  border-radius: 0;
+}
+
+.sk-main {
+  padding: 18rpx 16rpx 20rpx;
+}

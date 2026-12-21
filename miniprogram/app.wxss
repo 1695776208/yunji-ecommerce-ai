@@ -1,0 +1,336 @@
+page {
+  /* 轻奢买手店设计 Token：曜石黑 × 香槟金 × 暖瓷白 */
+  --brand: #161922;
+  --brand-2: #2b3244;
+  --brand-soft: #fbf5eb;
+  --gold: #b98e4b;
+  --gold-deep: #8b662d;
+  --gold-soft: #fbf4e7;
+  --gold-border: rgba(185, 142, 75, 0.28);
+  --text: #14171f;
+  --text-2: #4a4f5c;
+  --muted: #8c909c;
+  --line: #eceae4;
+  --bg: #f6f5f2;
+  --card: #ffffff;
+  --price: #c93b2b;
+  --ok: #13734b;
+  --ok-soft: #eaf6f0;
+  --warn: #a8640a;
+  --warn-soft: #fdf5e6;
+  --danger: #b92b27;
+  --danger-soft: #fceeee;
+  --radius: 26rpx;
+  --radius-sm: 16rpx;
+  --shadow: 0 14rpx 40rpx rgba(20, 23, 31, 0.08);
+  --shadow-sm: 0 4rpx 18rpx rgba(20, 23, 31, 0.045);
+
+  background: var(--bg);
+  color: var(--text);
+  font-size: 28rpx;
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.container {
+  padding: 24rpx 28rpx 48rpx;
+}
+
+.card {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 28rpx;
+  border: 1rpx solid rgba(20, 23, 31, 0.045);
+  box-shadow: var(--shadow-sm);
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 24rpx;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+}
+
+.between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.price {
+  color: var(--price);
+  font-weight: 700;
+  font-family: 'DIN Alternate', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.price .yen {
+  font-size: 0.62em;
+  margin-right: 3rpx;
+  font-weight: 600;
+}
+
+.tag {
+  display: inline-block;
+  padding: 4rpx 16rpx;
+  border-radius: 999rpx;
+  font-size: 21rpx;
+  line-height: 32rpx;
+  font-weight: 500;
+}
+
+.tag-ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.tag-low,
+.tag-warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.tag-out {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.tag-brand {
+  background: var(--gold-soft);
+  color: var(--gold-deep);
+  border: 1rpx solid var(--gold-border);
+}
+
+.tag-plain {
+  background: #f3f1ec;
+  color: var(--text-2);
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #191d28 0%, #2d3448 100%);
+  color: #f9eedb;
+  border-radius: 999rpx;
+  font-size: 29rpx;
+  font-weight: 600;
+  letter-spacing: 1rpx;
+  line-height: 88rpx;
+  text-align: center;
+  box-shadow: 0 10rpx 26rpx rgba(20, 23, 31, 0.22);
+}
+
+.btn-primary[disabled] {
+  background: #d8d6d0;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.btn-ghost {
+  background: var(--gold-soft);
+  color: var(--gold-deep);
+  border: 1rpx solid var(--gold-border);
+  border-radius: 999rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  line-height: 68rpx;
+  padding: 0 32rpx;
+  text-align: center;
+}
+
+.btn-line {
+  background: #ffffff;
+  color: var(--text);
+  border: 2rpx solid #dedad1;
+  border-radius: 999rpx;
+  font-size: 26rpx;
+  font-weight: 500;
+  line-height: 66rpx;
+  padding: 0 28rpx;
+  text-align: center;
+}
+
+/* ---------- 列表单元 ---------- */
+.cell {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 30rpx 28rpx;
+  background: var(--card);
+}
+
+.cell + .cell {
+  border-top: 1rpx solid var(--line);
+}
+
+.cell-icon {
+  width: 52rpx;
+  height: 52rpx;
+  line-height: 52rpx;
+  border-radius: 14rpx;
+  background: #f6f4ef;
+  text-align: center;
+  font-size: 30rpx;
+}
+
+.cell-label {
+  flex: 1;
+  font-size: 28rpx;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.cell-value {
+  color: var(--muted);
+  font-size: 24rpx;
+}
+
+.cell-arrow {
+  color: #c3bfb6;
+  font-size: 28rpx;
+}
+
+/* ---------- 小程序通用分页栏 ---------- */
+.mp-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-top: 28rpx;
+  padding: 16rpx 20rpx;
+  background: #ffffff;
+  border-radius: 999rpx;
+  border: 1rpx solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+
+.mp-pager-btn {
+  padding: 10rpx 28rpx;
+  border-radius: 999rpx;
+  background: var(--brand);
+  color: #f9eedb;
+  font-size: 23rpx;
+  font-weight: 600;
+  line-height: 36rpx;
+}
+
+.mp-pager-btn.disabled {
+  background: #f1efe9;
+  color: #b7b3aa;
+}
+
+.mp-pager-info {
+  font-size: 23rpx;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 空态 / 错误 ---------- */
+.empty {
+  padding: 140rpx 40rpx;
+  text-align: center;
+  color: var(--muted);
+}
+
+.empty-icon {
+  font-size: 72rpx;
+  line-height: 96rpx;
+  margin-bottom: 16rpx;
+  opacity: 0.6;
+}
+
+.empty-text {
+  font-size: 28rpx;
+  color: var(--text-2);
+}
+
+.retry {
+  display: inline-block;
+  margin-top: 26rpx;
+  padding: 14rpx 40rpx;
+  border-radius: 999rpx;
+  background: var(--brand);
+  color: #f9eedb;
+  font-size: 25rpx;
+  font-weight: 500;
+}
+
+/* ---------- 骨架屏 ---------- */
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.sk {
+  background: linear-gradient(90deg, #eeece6 25%, #f7f6f2 37%, #eeece6 63%);
+  background-size: 400% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+  border-radius: 14rpx;
+}
+
+.sk-line {
+  height: 24rpx;
+  margin-bottom: 16rpx;
+}
+
+.sk-line-lg {
+  height: 36rpx;
+}
+
+/* ---------- 底部固定操作栏 ---------- */
+.footer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 18rpx 28rpx calc(18rpx + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(16px);
+  border-top: 1rpx solid var(--line);
+  box-shadow: 0 -8rpx 28rpx rgba(20, 23, 31, 0.04);
+  z-index: 20;
+}
+
+.foot-note {
+  text-align: center;
+  padding: 28rpx 0 16rpx;
+  color: #a6a298;
+  font-size: 21rpx;
+  letter-spacing: 0.5rpx;
+}
+
+/* ---------- 表单 ---------- */
+.field {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 28rpx;
+  background: var(--card);
+}
+
+.field + .field {
+  border-top: 1rpx solid var(--line);
+}
+
+.field-label {
+  width: 150rpx;
+  font-size: 27rpx;
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+
+.field-input {
+  flex: 1;
+  font-size: 28rpx;
+  color: var(--text);
+}
+
+.field-textarea {
+  flex: 1;
+  min-height: 140rpx;
+  font-size: 28rpx;
+}

@@ -1,0 +1,39 @@
+.group {
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 24rpx;
+}
+
+.ph {
+  color: var(--muted);
+}
+
+.tags {
+  display: flex;
+  gap: 16rpx;
+}
+
+.tag-btn {
+  padding: 8rpx 28rpx;
+  border-radius: 999rpx;
+  border: 2rpx solid var(--line);
+  font-size: 24rpx;
+  color: var(--text-2);
+}
+
+.tag-btn-on {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.switch {
+  margin-left: auto;
+}
+
+.save {
+  margin-top: 40rpx;
+  line-height: 88rpx;
+}

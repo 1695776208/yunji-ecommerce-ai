@@ -1,0 +1,80 @@
+.page {
+  min-height: 100vh;
+  background: #f5f6fa;
+  padding: 32rpx 24rpx;
+  box-sizing: border-box;
+}
+
+.card {
+  background: #fff;
+  border-radius: 20rpx;
+  padding: 48rpx 32rpx 40rpx;
+  box-shadow: 0 4rpx 20rpx rgba(0, 0, 0, 0.04);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.title {
+  font-size: 34rpx;
+  font-weight: 600;
+  color: #1a1a1a;
+  margin-bottom: 40rpx;
+}
+
+.label {
+  font-size: 24rpx;
+  color: #8a8f9c;
+}
+
+.amount {
+  font-size: 60rpx;
+  font-weight: 700;
+  color: #1a1a1a;
+  margin: 8rpx 0 36rpx;
+}
+
+.qr-wrap {
+  width: 420rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.qr {
+  width: 400rpx;
+  height: 400rpx;
+  background: #fff;
+  border: 2rpx solid #eee;
+  border-radius: 12rpx;
+}
+
+.qr-tip {
+  font-size: 22rpx;
+  color: #b0b4bf;
+  margin-top: 12rpx;
+}
+
+.hint {
+  font-size: 26rpx;
+  color: #5b6cff;
+  margin: 28rpx 0 40rpx;
+}
+
+.btn-primary {
+  width: 100%;
+  height: 88rpx;
+  line-height: 88rpx;
+  background: #1677ff;
+  color: #fff;
+  font-size: 30rpx;
+  border-radius: 44rpx;
+  border: none;
+}
+
+.btn-skip {
+  margin-top: 28rpx;
+  font-size: 26rpx;
+  color: #8a8f9c;
+  text-decoration: underline;
+}

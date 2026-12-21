@@ -1,0 +1,45 @@
+.card-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  margin-bottom: 16rpx;
+}
+
+.goods-title {
+  font-size: 26rpx;
+  color: var(--text-2);
+  line-height: 38rpx;
+}
+
+.stars {
+  display: flex;
+  gap: 20rpx;
+}
+
+.star {
+  font-size: 56rpx;
+  color: #d5d8e6;
+  line-height: 64rpx;
+}
+
+.star-on {
+  color: #f5b400;
+}
+
+.count {
+  text-align: right;
+  margin-top: 8rpx;
+}
+
+.nick-input {
+  height: 72rpx;
+  font-size: 26rpx;
+}
+
+.submit {
+  margin-top: 40rpx;
+  line-height: 88rpx;
+}
+
+.container .card + .card {
+  margin-top: 20rpx;
+}

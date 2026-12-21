@@ -1,0 +1,19 @@
+<view class="page">
+  <view class="card">
+    <view class="title">支付宝付款</view>
+    <view class="label">应付金额</view>
+    <view class="amount">¥{{amountText || '0'}}</view>
+
+    <view class="qr-wrap" bindtap="previewQr">
+      <image class="qr" src="{{qrUrl}}" mode="aspectFit" />
+      <view class="qr-tip">长按二维码可保存</view>
+    </view>
+
+    <view class="hint">
+      请使用支付宝 App 扫描二维码完成付款
+    </view>
+
+    <button class="btn-primary" loading="{{submitting}}" bindtap="paid">支付完成</button>
+    <view class="btn-skip" bindtap="skip">跳过支付</view>
+  </view>
+</view>

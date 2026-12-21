@@ -1,0 +1,106 @@
+<view wx:if="{{loading}}" class="container">
+  <view class="card"><view class="sk sk-line" style="width: 55%"></view></view>
+</view>
+
+<view wx:elif="{{error}}" class="empty">
+  <view class="empty-icon">📡</view>
+  <view class="empty-text">{{error}}</view>
+  <view class="retry" bindtap="load">重新加载</view>
+</view>
+
+<block wx:elif="{{order}}">
+  <!-- 状态头 -->
+  <view class="status-head">
+    <view class="status-text">{{order.status}}</view>
+    <view class="status-sub">
+      <text wx:if="{{order.status === '待付款'}}">
+        请尽快完成支付
+      </text>
+      <text wx:elif="{{order.status === '已发货'}}">物流：{{order.logistics || '待更新'}}</text>
+      <text wx:elif="{{order.status === '已完成'}}">订单已完成，感谢购买</text>
+      <text wx:else>订单处理中</text>
+    </view>
+  </view>
+
+  <view class="container">
+    <!-- 收货信息 -->
+    <view class="card" wx:if="{{order.hasAddress}}">
+      <view class="card-title">收货信息</view>
+      <view class="addr-name">
+        {{order.address.name}}
+        <text class="addr-phone">{{order.address.phone}}</text>
+      </view>
+      <view class="addr-detail">{{order.address.region}} {{order.address.detail}}</view>
+    </view>
+
+    <!-- 商品 -->
+    <view class="card">
+      <view class="card-title">商品清单</view>
+      <view
+        class="line"
+        wx:for="{{order.items}}"
+        wx:key="productId"
+        data-id="{{item.productId}}"
+        bindtap="goProduct"
+      >
+        <image wx:if="{{item.image}}" class="line-img" src="{{item.image}}" mode="aspectFill" />
+        <view wx:else class="line-img line-img-empty">暂无图</view>
+        <view class="line-main">
+          <view class="line-title">{{item.title}}</view>
+          <view class="between">
+            <text class="price"><text class="yen">¥</text>{{item.priceText}}</text>
+            <text class="muted">×{{item.qty}}</text>
+          </view>
+        </view>
+      </view>
+      <view class="between line-total">
+        <text class="muted">共 {{order.qty}} 件</text>
+        <text class="price big"><text class="yen">¥</text>{{order.amountText}}</text>
+      </view>
+    </view>
+
+    <!-- 订单信息 -->
+    <view class="card">
+      <view class="card-title">订单信息</view>
+      <view class="info-row">
+        <text class="info-label">订单号</text>
+        <text class="info-value" bindtap="copyId">{{order.id}} 复制</text>
+      </view>
+      <view class="info-row">
+        <text class="info-label">下单时间</text>
+        <text class="info-value">{{order.createdAt}}</text>
+      </view>
+      <view class="info-row">
+        <text class="info-label">渠道</text>
+        <text class="info-value">{{order.channel}}</text>
+      </view>
+      <view class="info-row" wx:if="{{order.remark}}">
+        <text class="info-label">备注</text>
+        <text class="info-value">{{order.remark}}</text>
+      </view>
+      <view class="info-row" wx:if="{{order.logistics}}">
+        <text class="info-label">物流</text>
+        <text class="info-value">{{order.logistics}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="footer">
+    <view class="btn-line" bindtap="goShop">继续逛</view>
+    <view
+      wx:if="{{order.status === '待付款'}}"
+      class="btn-primary act"
+      bindtap="pay"
+    >{{paying ? '处理中…' : '去支付'}}</view>
+    <view
+      wx:elif="{{order.status === '已发货'}}"
+      class="btn-primary act"
+      bindtap="confirmReceive"
+    >{{acting ? '处理中…' : '确认收货'}}</view>
+    <view
+      wx:elif="{{order.status === '已完成'}}"
+      class="btn-primary act"
+      bindtap="goReview"
+    >评价</view>
+  </view>
+</block>

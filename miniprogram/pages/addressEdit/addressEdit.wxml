@@ -1,0 +1,66 @@
+<view class="container">
+  <view class="group">
+    <view class="field">
+      <text class="field-label">收货人</text>
+      <input
+        class="field-input"
+        placeholder="姓名"
+        value="{{name}}"
+        data-field="name"
+        bindinput="onInput"
+        maxlength="20"
+      />
+    </view>
+    <view class="field">
+      <text class="field-label">手机号</text>
+      <input
+        class="field-input"
+        type="number"
+        placeholder="11 位手机号"
+        value="{{phone}}"
+        data-field="phone"
+        bindinput="onInput"
+        maxlength="11"
+      />
+    </view>
+    <picker mode="region" bindchange="pickRegion">
+      <view class="field">
+        <text class="field-label">所在地区</text>
+        <text class="field-input {{region ? '' : 'ph'}}">{{region || '点击选择省 / 市 / 区'}}</text>
+        <text class="cell-arrow">›</text>
+      </view>
+    </picker>
+    <view class="field">
+      <text class="field-label">详细地址</text>
+      <input
+        class="field-input"
+        placeholder="街道、楼牌号等"
+        value="{{detail}}"
+        data-field="detail"
+        bindinput="onInput"
+        maxlength="60"
+      />
+    </view>
+  </view>
+
+  <view class="group">
+    <view class="field">
+      <text class="field-label">标签</text>
+      <view class="tags">
+        <view
+          class="tag-btn {{tag === item ? 'tag-btn-on' : ''}}"
+          wx:for="{{tags}}"
+          wx:key="*this"
+          data-tag="{{item}}"
+          bindtap="onTag"
+        >{{item}}</view>
+      </view>
+    </view>
+    <view class="field">
+      <text class="field-label">设为默认</text>
+      <switch class="switch" checked="{{isDefault}}" bindchange="onDefault" color="#5b6cff" />
+    </view>
+  </view>
+
+  <view class="btn-primary save" bindtap="save">{{saving ? '保存中…' : '保存'}}</view>
+</view>

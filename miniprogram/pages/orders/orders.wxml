@@ -1,0 +1,120 @@
+<view class="tabs">
+  <view
+    class="tab {{status === item.key ? 'tab-on' : ''}}"
+    wx:for="{{tabs}}"
+    wx:key="key"
+    data-key="{{item.key}}"
+    bindtap="onTab"
+  >{{item.label}}</view>
+</view>
+
+<view class="container">
+  <view wx:if="{{loading}}" class="sk-list">
+    <view class="sk-card" wx:for="{{skeleton}}" wx:key="*this">
+      <view class="sk sk-line" style="width: 45%"></view>
+      <view class="sk sk-line" style="width: 80%; margin-top: 22rpx"></view>
+      <view class="sk sk-line" style="width: 35%; margin-top: 22rpx"></view>
+    </view>
+  </view>
+
+  <view wx:elif="{{error}}" class="empty">
+    <view class="empty-icon">📡</view>
+    <view class="empty-text">{{error}}</view>
+    <view class="retry" bindtap="load">重新加载</view>
+  </view>
+
+  <view wx:elif="{{list.length === 0 && status}}" class="empty">
+    <view class="empty-icon">🧾</view>
+    <view class="empty-text">「{{statusLabel}}」下没有订单</view>
+    <view class="empty-hint">订单在别的状态下就看不到；换成「全部」一次看全</view>
+    <view class="retry" bindtap="showAll">看全部订单</view>
+  </view>
+
+  <view wx:elif="{{list.length === 0}}" class="empty">
+    <view class="empty-icon">🧾</view>
+    <view class="empty-text">当前账号下还没有订单</view>
+    <view class="claim-box">
+      <view class="claim-title">换过手机或清过缓存？</view>
+      <view class="claim-note">订单会留在旧账号下。输入下单时填写的手机号找回：</view>
+      <view class="claim-row">
+        <input class="claim-input" type="number" maxlength="11" value="{{claimPhone}}" bindinput="onClaimPhone" placeholder="11 位下单手机号" />
+        <view class="claim-btn {{claiming ? 'claim-btn-off' : ''}}" bindtap="claimOrders">{{claiming ? '…' : '找回'}}</view>
+      </view>
+    </view>
+    <view class="retry" bindtap="goShop">去逛逛</view>
+  </view>
+
+  <block wx:else>
+    <view
+      class="od-card"
+      wx:for="{{pagedList}}"
+      wx:key="id"
+      data-id="{{item.id}}"
+      bindtap="goDetail"
+      hover-class="od-hover"
+      hover-stay-time="60"
+    >
+      <!-- 单号 + 状态 -->
+      <view class="od-head">
+        <text class="od-no">{{item.id}}</text>
+        <text class="od-tag {{item.tagClass}}">{{item.status}}</text>
+      </view>
+
+      <!-- 商品行：图 + 标题 + 单价×数量 + 行小计 -->
+      <view class="od-goods" wx:for="{{item.goods}}" wx:for-item="g" wx:key="key">
+        <view class="od-thumb">
+          <image wx:if="{{g.image}}" src="{{g.image}}" mode="aspectFill" lazy-load />
+          <view wx:else class="od-thumb-ph">暂无图</view>
+          <view class="od-badge" wx:if="{{g.qty > 1}}">×{{g.qty}}</view>
+        </view>
+        <view class="od-goods-main">
+          <view class="od-title">{{g.title}}</view>
+          <view class="od-unit">¥{{g.priceText}} × {{g.qty}}</view>
+        </view>
+        <text class="od-line-amt">¥{{g.lineText}}</text>
+      </view>
+
+      <!-- 寄往 -->
+      <view class="od-addr" wx:if="{{item.hasAddress}}">
+        <text class="od-addr-k">寄往</text>
+        <text class="od-addr-v">{{item.addrName}} {{item.addrText}}</text>
+      </view>
+      <view class="od-addr od-addr-empty" wx:else>
+        <text class="od-addr-k">寄往</text>
+        <text class="od-addr-v">下单时未填写收货地址</text>
+      </view>
+
+      <!-- 退款进度：状态取自订单状态机，不伪造原因 -->
+      <view class="od-refund" wx:if="{{item.refunding}}">
+        <text class="od-refund-tag">退款中 · 待处理</text>
+        <text class="od-refund-note">{{item.refundNote}}</text>
+      </view>
+      <view class="od-refunded" wx:if="{{item.refunded}}">
+        已原路退款 ¥{{item.amountText}}
+      </view>
+
+      <!-- 时间 + 合计 -->
+      <view class="od-foot">
+        <text class="od-time">{{item.createdText}}</text>
+        <view class="od-sum">
+          <text class="od-sum-qty">共 {{item.qty}} 件</text>
+          <text class="od-sum-k">实付</text>
+          <text class="od-sum-amt">¥{{item.amountText}}</text>
+        </view>
+      </view>
+
+      <!-- 操作 -->
+      <view class="od-actions">
+        <view class="od-btn" data-id="{{item.id}}" catchtap="contactService">联系客服</view>
+      </view>
+    </view>
+
+    <view class="mp-pager" wx:if="{{totalPages > 1}}">
+      <view class="mp-pager-btn {{page <= 1 ? 'disabled' : ''}}" bindtap="prevPage">上一页</view>
+      <view class="mp-pager-info">第 {{page}} / {{totalPages}} 页 · 共 {{list.length}} 笔</view>
+      <view class="mp-pager-btn {{page >= totalPages ? 'disabled' : ''}}" bindtap="nextPage">下一页</view>
+    </view>
+
+    <view class="foot-note">只显示当前账号的订单 · 换设备可用下单手机号找回</view>
+  </block>
+</view>

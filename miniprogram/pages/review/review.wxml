@@ -1,0 +1,57 @@
+<view wx:if="{{loading}}" class="container">
+  <view class="card"><view class="sk sk-line" style="width: 50%"></view></view>
+</view>
+
+<view wx:elif="{{error}}" class="empty">
+  <view class="empty-icon">⚠️</view>
+  <view class="empty-text">{{error}}</view>
+</view>
+
+<block wx:else>
+  <view class="container">
+    <view class="card" wx:if="{{order}}">
+      <view class="card-title">评价商品</view>
+      <view class="goods-title">{{order.product}}</view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">评分</view>
+      <view class="stars">
+        <view
+          class="star {{rating >= item ? 'star-on' : ''}}"
+          wx:for="{{ratings}}"
+          wx:key="*this"
+          data-n="{{item}}"
+          bindtap="onRating"
+        >★</view>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">评价内容</view>
+      <textarea
+        class="field-textarea"
+        placeholder="说说使用感受，最多 200 字"
+        value="{{content}}"
+        bindinput="onContent"
+        maxlength="200"
+      />
+      <view class="muted count">{{content.length}}/200</view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">昵称</view>
+      <input
+        class="nick-input"
+        placeholder="展示给其他买家"
+        value="{{nickname}}"
+        bindinput="onNickname"
+        maxlength="16"
+      />
+    </view>
+
+    <view class="btn-primary submit" bindtap="submit">
+      {{submitting ? '提交中…' : '提交评价'}}
+    </view>
+  </view>
+</block>

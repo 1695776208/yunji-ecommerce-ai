@@ -1,0 +1,90 @@
+<!-- 黑金会员卡头部 -->
+<view class="hero">
+  <view class="member-badge">YUNJI MEMBER · 尊享会员</view>
+  <view class="hero-row">
+    <view class="avatar">👤</view>
+    <view class="hero-main">
+      <view wx:if="{{!editing}}" class="nick" bindtap="startEdit">
+        {{nickname}}
+        <text class="nick-edit">改名</text>
+      </view>
+      <view wx:else class="nick-edit-row">
+        <input
+          class="nick-input"
+          value="{{nickname}}"
+          bindinput="onNickname"
+          maxlength="16"
+          focus
+        />
+        <view class="nick-save" bindtap="saveNickname">保存</view>
+      </view>
+      <view class="cid" bindtap="copyClientId">ID · {{clientId}}</view>
+    </view>
+  </view>
+</view>
+
+<view class="container">
+  <!-- 订单概览 -->
+  <view class="card order-card">
+    <view class="between">
+      <view class="card-title">我的订单</view>
+      <text class="more" data-status="" bindtap="goOrders">全部 {{counts.all}} ›</text>
+    </view>
+    <view class="order-nav">
+      <view class="nav-item" data-status="待付款" bindtap="goOrders">
+        <view class="nav-num">{{counts.unpaid}}</view>
+        <view class="nav-label">待付款</view>
+      </view>
+      <view class="nav-item" data-status="已付款" bindtap="goOrders">
+        <view class="nav-num">{{counts.paid}}</view>
+        <view class="nav-label">待发货</view>
+      </view>
+      <view class="nav-item" data-status="已发货" bindtap="goOrders">
+        <view class="nav-num">{{counts.shipped}}</view>
+        <view class="nav-label">待收货</view>
+      </view>
+      <view class="nav-item" data-status="已完成" bindtap="goOrders">
+        <view class="nav-num">{{counts.done}}</view>
+        <view class="nav-label">已完成</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 常用服务入口 -->
+  <view class="card menu">
+    <view class="cell" bindtap="goAddress">
+      <text class="cell-icon">📍</text>
+      <text class="cell-label">收货地址</text>
+      <text class="cell-value">{{addrCount}} 个</text>
+      <text class="cell-arrow">›</text>
+    </view>
+    <view class="cell" bindtap="goFavorites">
+      <text class="cell-icon">⭐</text>
+      <text class="cell-label">心愿收藏</text>
+      <text class="cell-value">{{favCount}} 件</text>
+      <text class="cell-arrow">›</text>
+    </view>
+    <view class="cell" bindtap="goCart">
+      <text class="cell-icon">🛍️</text>
+      <text class="cell-label">购物袋</text>
+      <text class="cell-value">{{cartCount}} 件已选</text>
+      <text class="cell-arrow">›</text>
+    </view>
+    <view class="cell" bindtap="goChat">
+      <text class="cell-icon">💬</text>
+      <text class="cell-label">专属顾问</text>
+      <text class="cell-value">AI 客服在线</text>
+      <text class="cell-arrow">›</text>
+    </view>
+    <view class="cell" bindtap="goRole">
+      <text class="cell-icon">🔁</text>
+      <text class="cell-label">切换身份</text>
+      <text class="cell-value">{{roleText}}</text>
+      <text class="cell-arrow">›</text>
+    </view>
+  </view>
+
+  <view class="foot-note">
+    YUNJI SELECT · 设备安全标识直连本机订单与履约服务
+  </view>
+</view>

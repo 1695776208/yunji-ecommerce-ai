@@ -1,0 +1,44 @@
+<view wx:if="{{loading}}" class="container">
+  <view class="card"><view class="sk sk-line" style="width: 50%"></view></view>
+</view>
+
+<view wx:elif="{{error}}" class="empty">
+  <view class="empty-icon">📡</view>
+  <view class="empty-text">{{error}}</view>
+  <view class="retry" bindtap="load">重新加载</view>
+</view>
+
+<block wx:else>
+  <view class="container addr-body">
+    <view wx:if="{{list.length === 0}}" class="empty">
+      <view class="empty-icon">📍</view>
+      <view class="empty-text">还没有收货地址</view>
+    </view>
+
+    <view class="addr-card" wx:for="{{list}}" wx:key="id">
+      <view
+        class="addr-main"
+        data-id="{{item.id}}"
+        bindtap="{{pick ? 'pickOne' : ''}}"
+      >
+        <view class="between">
+          <view class="addr-name">
+            {{item.name}}
+            <text class="addr-phone">{{item.phone}}</text>
+            <text class="tag tag-brand" wx:if="{{item.tag}}">{{item.tag}}</text>
+            <text class="tag tag-ok" wx:if="{{item.isDefault}}">默认</text>
+          </view>
+        </view>
+        <view class="addr-detail">{{item.region}} {{item.detail}}</view>
+      </view>
+      <view class="addr-ops">
+        <view class="addr-op" data-id="{{item.id}}" bindtap="goEdit">编辑</view>
+        <view class="addr-op addr-op-del" data-id="{{item.id}}" bindtap="remove">删除</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="footer">
+    <view class="btn-primary add-btn" bindtap="goAdd">＋ 新增收货地址</view>
+  </view>
+</block>

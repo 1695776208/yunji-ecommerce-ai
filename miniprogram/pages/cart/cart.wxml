@@ -1,0 +1,76 @@
+<view wx:if="{{loading}}" class="container">
+  <view class="sk-card" wx:for="{{skeleton}}" wx:key="*this">
+    <view class="sk sk-box"></view>
+    <view class="sk-main">
+      <view class="sk sk-line" style="width: 78%"></view>
+      <view class="sk sk-line" style="width: 40%"></view>
+    </view>
+  </view>
+</view>
+
+<view wx:elif="{{error}}" class="empty">
+  <view class="empty-icon">📡</view>
+  <view class="empty-text">{{error}}</view>
+  <view class="retry" bindtap="load">重新加载</view>
+</view>
+
+<view wx:elif="{{items.length === 0}}" class="empty">
+  <view class="empty-icon">🛒</view>
+  <view class="empty-text">购物车还是空的</view>
+  <view class="retry" bindtap="goShop">去逛逛</view>
+</view>
+
+<block wx:else>
+  <view class="container cart-body">
+    <view class="cart-item" wx:for="{{items}}" wx:key="id">
+      <view
+        class="check {{item.checked ? 'check-on' : ''}} {{item.available ? '' : 'check-off'}}"
+        data-id="{{item.id}}"
+        data-checked="{{item.checked}}"
+        bindtap="toggleItem"
+      >{{item.checked ? '✓' : ''}}</view>
+
+      <image
+        wx:if="{{item.image}}"
+        class="cart-img"
+        src="{{item.image}}"
+        mode="aspectFill"
+        data-id="{{item.productId}}"
+        bindtap="goDetail"
+        lazy-load
+      />
+      <view wx:else class="cart-img cart-img-empty">暂无图</view>
+
+      <view class="cart-main">
+        <view class="cart-title" data-id="{{item.productId}}" bindtap="goDetail">{{item.title}}</view>
+        <view class="cart-tags">
+          <text class="tag tag-out" wx:if="{{item.status !== '在售'}}">{{item.status}}</text>
+          <text class="tag tag-low" wx:elif="{{item.stock < item.qty}}">库存仅 {{item.stock}}</text>
+        </view>
+        <view class="between cart-foot">
+          <text class="price"><text class="yen">¥</text>{{item.priceText}}</text>
+          <view class="stepper">
+            <view class="step" data-id="{{item.id}}" data-qty="{{item.qty}}" bindtap="minus">−</view>
+            <view class="step-num">{{item.qty}}</view>
+            <view class="step" data-id="{{item.id}}" data-qty="{{item.qty}}" bindtap="plus">+</view>
+          </view>
+        </view>
+      </view>
+
+      <view class="cart-del" data-id="{{item.id}}" bindtap="remove">删除</view>
+    </view>
+
+    <view class="foot-note">数据来自 MySQL eshop_ai.cart_items</view>
+  </view>
+
+  <view class="footer">
+    <view class="check {{allChecked ? 'check-on' : ''}}" bindtap="toggleAll">{{allChecked ? '✓' : ''}}</view>
+    <text class="all-text" bindtap="toggleAll">全选</text>
+    <view class="cart-total">
+      <text class="muted">合计</text>
+      <text class="price big"><text class="yen">¥</text>{{checkedAmount}}</text>
+      <text class="muted" wx:if="{{checkedQty > 0}}">已选 {{checkedQty}} 件</text>
+    </view>
+    <view class="btn-primary settle" bindtap="checkout">去结算</view>
+  </view>
+</block>

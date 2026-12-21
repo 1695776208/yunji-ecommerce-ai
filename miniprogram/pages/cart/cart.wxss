@@ -1,0 +1,164 @@
+.cart-body {
+  padding-bottom: 180rpx;
+}
+
+.cart-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 24rpx 20rpx;
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 20rpx;
+}
+
+.check {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  border: 3rpx solid #d5d8e6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 26rpx;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.check-on {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #f5dfb8;
+}
+
+.check-off {
+  opacity: 0.4;
+}
+
+.cart-img {
+  width: 150rpx;
+  height: 150rpx;
+  border-radius: 16rpx;
+  background: #eef0f7;
+  flex-shrink: 0;
+}
+
+.cart-img-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9aa0ae;
+  font-size: 22rpx;
+}
+
+.cart-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.cart-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  line-height: 38rpx;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  padding-right: 70rpx;
+}
+
+.cart-tags {
+  display: flex;
+  gap: 8rpx;
+  margin-top: 8rpx;
+  min-height: 40rpx;
+}
+
+.cart-foot {
+  margin-top: 12rpx;
+}
+
+.cart-foot .price {
+  font-size: 34rpx;
+}
+
+.cart-del {
+  position: absolute;
+  top: 20rpx;
+  right: 20rpx;
+  font-size: 22rpx;
+  color: var(--muted);
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.step {
+  width: 52rpx;
+  height: 52rpx;
+  border-radius: 10rpx;
+  background: #f2f3f7;
+  font-size: 30rpx;
+  line-height: 52rpx;
+  text-align: center;
+}
+
+.step-num {
+  min-width: 60rpx;
+  text-align: center;
+  font-size: 28rpx;
+  font-weight: 600;
+}
+
+/* ---------- 底部结算栏 ---------- */
+.all-text {
+  font-size: 26rpx;
+  color: var(--text-2);
+}
+
+.cart-total {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 12rpx;
+}
+
+.price.big {
+  font-size: 44rpx;
+}
+
+.settle {
+  width: 220rpx;
+  line-height: 76rpx;
+  font-size: 28rpx;
+  flex-shrink: 0;
+}
+
+/* ---------- 骨架屏 ---------- */
+.sk-card {
+  display: flex;
+  gap: 20rpx;
+  padding: 24rpx;
+  background: var(--card);
+  border-radius: var(--radius);
+  margin-bottom: 20rpx;
+}
+
+.sk-box {
+  width: 150rpx;
+  height: 150rpx;
+  border-radius: 16rpx;
+  flex-shrink: 0;
+}
+
+.sk-main {
+  flex: 1;
+  padding-top: 12rpx;
+}

@@ -1,0 +1,584 @@
+<view class="page">
+  <!-- 顶部：顾客信息卡 -->
+  <view class="hero">
+    <view class="hero-nav">
+      <view class="hero-back" bindtap="goList">‹</view>
+      <view class="hero-title">顾客服务</view>
+      <view class="hero-chip {{statusClass}}">{{statusShort}}</view>
+    </view>
+
+    <view class="hero-card">
+      <view class="avatar">{{avatarText}}</view>
+      <view class="hero-main">
+        <view class="hero-name">{{customer.name || '微信用户'}}</view>
+        <view class="hero-sub">ID {{customer.clientId || '未识别'}}</view>
+        <view class="hero-tags">
+          <text class="htag">订单 {{stats.orderCount}}</text>
+          <text class="htag htag-warn" wx:if="{{stats.toShip > 0}}">待发货 {{stats.toShip}}</text>
+          <text class="htag htag-warn" wx:if="{{stats.unpaid > 0}}">待付款 {{stats.unpaid}}</text>
+          <text class="htag htag-out" wx:if="{{stats.refunding > 0}}">售后 {{stats.refunding}}</text>
+        </view>
+      </view>
+      <view class="hero-claim" wx:if="{{status === 'waiting'}}" bindtap="claim">接入会话</view>
+    </view>
+  </view>
+
+  <!-- 三栏切换 -->
+  <view class="tabs">
+    <view class="tab {{tab === 'chat' ? 'tab-on' : ''}}" data-tab="chat" bindtap="switchTab">
+      <text>会话</text>
+    </view>
+    <view class="tab {{tab === 'orders' ? 'tab-on' : ''}}" data-tab="orders" bindtap="switchTab">
+      <text>订单</text>
+      <text class="tab-num" wx:if="{{orders.length > 0}}">{{orders.length}}</text>
+    </view>
+    <view class="tab {{tab === 'customer' ? 'tab-on' : ''}}" data-tab="customer" bindtap="switchTab">
+      <text>客户</text>
+    </view>
+  </view>
+
+  <!-- ============ 会话 ============ -->
+  <block wx:if="{{tab === 'chat'}}">
+    <view class="status-line {{statusClass}}">
+      <view class="status-dot"></view>
+      <text>{{statusText}}</text>
+    </view>
+
+    <scroll-view class="msgs" scroll-y scroll-into-view="{{scrollInto}}" scroll-with-animation>
+      <view wx:if="{{loading}}" class="empty">加载消息中…</view>
+      <view wx:elif="{{error}}" class="empty">{{error}}</view>
+      <view wx:elif="{{messages.length === 0}}" class="empty">暂无消息</view>
+
+      <block wx:else>
+        <view
+          class="msg {{item.role === 'system' ? 'msg-system' : (item.role === 'agent' ? 'msg-agent' : 'msg-other')}}"
+          wx:for="{{messages}}"
+          wx:key="id"
+          id="msg-{{item.id}}"
+        >
+          <view wx:if="{{item.role === 'system'}}" class="system-bubble">{{item.content}}</view>
+          <block wx:else>
+            <view class="role-line">
+              {{item.role === 'agent' ? '我' : (item.role === 'ai' ? 'AI 客服' : '顾客')}}
+            </view>
+            <view class="bubble">{{item.content}}</view>
+
+            <!-- AI 回复按「待采纳草稿」处理：坐席一键填进输入框，可改完再发 -->
+            <view class="ai-draft" wx:if="{{item.role === 'ai' && status === 'human'}}">
+              <text class="ai-draft-btn" data-content="{{item.content}}" bindtap="adoptDraft">采纳为草稿</text>
+              <text class="ai-draft-note">顾客看不到这段建议</text>
+            </view>
+
+            <!-- 会话内订单卡：AI 查到的、或客服挂进来的，都渲染成同一张卡 -->
+            <view class="oc" wx:if="{{item.card && item.card.kind !== 'address_card'}}">
+              <view class="oc-head">
+                <text class="oc-id">{{item.card.id}}</text>
+                <text class="order-status {{item.card.statusClass}}">{{item.card.status}}</text>
+              </view>
+              <view class="oc-good">
+                <view class="oc-thumb" wx:if="{{item.card.image}}">
+                  <image src="{{item.card.image}}" mode="aspectFill" />
+                </view>
+                <view class="oc-good-main">
+                  <view class="oc-title">{{item.card.product}} {{item.card.qtyText}}</view>
+                  <view class="oc-meta">
+                    <text class="price">¥{{item.card.amountText}}</text>
+                    <text class="oc-time">{{item.card.createdText}}</text>
+                  </view>
+                </view>
+              </view>
+              <view class="oc-row" wx:if="{{item.card.logistics}}">
+                <text class="row-label">物流</text>
+                <text class="row-val">{{item.card.logistics}}</text>
+              </view>
+              <view class="oc-row" wx:if="{{item.card.addressText}}">
+                <text class="row-label">收货</text>
+                <text class="row-val">{{item.card.address.name}} {{item.card.addressText}}</text>
+              </view>
+              <view class="oc-actions">
+                <text class="oc-act" data-id="{{item.card.id}}" bindtap="copyId">复制单号</text>
+                <text class="oc-act" data-id="{{item.card.id}}" bindtap="attachFromList">再发一次</text>
+              </view>
+            </view>
+
+            <!-- 地址卡：坐席与顾客看到同一张，坐席侧只读 -->
+            <view class="oc" wx:if="{{item.card && item.card.kind === 'address_card'}}">
+              <view class="oc-head">
+                <text class="oc-id">地址修改卡 · {{item.card.id}}</text>
+                <text class="order-status {{item.card.statusClass}}">{{item.card.status}}</text>
+              </view>
+              <view class="oc-title">{{item.card.product}} {{item.card.qtyText}}</view>
+              <view class="oc-row">
+                <text class="row-label">收货</text>
+                <text class="row-val">{{item.card.address.name}} {{item.card.address.phone}} {{item.card.address.region}} {{item.card.address.detail}}</text>
+              </view>
+              <view class="oc-ac-lock" wx:if="{{!item.card.canEdit}}">{{item.card.lockReason}}</view>
+              <view class="oc-hint" wx:else>等待顾客在会话里自行提交</view>
+            </view>
+
+            <view class="msg-meta" wx:if="{{item.meta}}">{{item.meta}}</view>
+          </block>
+        </view>
+      </block>
+    </scroll-view>
+
+    <view class="claim-bar" wx:if="{{status === 'waiting'}}">
+      <view class="claim-btn" bindtap="claim">接入会话</view>
+      <view class="claim-note">接入后可查看顾客订单、改地址、代发货</view>
+    </view>
+
+    <block wx:elif="{{status === 'human'}}">
+      <!-- 输入订单号调单：客服在对话里直接按单号把订单挂进来 -->
+      <view class="ordno-bar">
+        <text class="ordno-label">调单</text>
+        <input
+          class="ordno-input"
+          value="{{orderNo}}"
+          bindinput="onOrderNo"
+          placeholder="输入订单号，发订单卡给顾客确认"
+          confirm-type="send"
+          bindconfirm="attachOrder"
+        />
+        <view class="ordno-btn {{orderNo && !attaching ? '' : 'ordno-btn-off'}}" bindtap="attachOrder">
+          {{attaching ? '…' : '发送'}}
+        </view>
+      </view>
+
+      <scroll-view class="quick" scroll-x enable-flex>
+        <view
+          class="quick-item"
+          wx:for="{{quick}}"
+          wx:key="*this"
+          data-text="{{item}}"
+          bindtap="quickTap"
+        >{{item}}</view>
+      </scroll-view>
+      <view class="input-bar">
+        <input
+          class="input"
+          placeholder="以客服身份回复顾客…"
+          value="{{draft}}"
+          bindinput="onDraft"
+          confirm-type="send"
+          bindconfirm="send"
+        />
+        <view class="send {{draft && !sending ? '' : 'send-off'}}" bindtap="send">{{sending ? '…' : '发送'}}</view>
+      </view>
+      <view class="action-bar">
+        <view class="action" bindtap="release">移交 AI</view>
+        <view class="action danger" bindtap="close">结束会话</view>
+        <view class="action ghost" bindtap="goList">返回列表</view>
+      </view>
+    </block>
+
+    <view class="idle-bar" wx:else>
+      <view class="idle-btn" bindtap="goList">返回会话列表</view>
+    </view>
+  </block>
+
+  <!-- ============ 订单 ============ -->
+  <scroll-view class="panel" scroll-y wx:elif="{{tab === 'orders'}}">
+    <view class="perm-tip" wx:if="{{customer && !customer.isOwner}}">
+      该会话已由 {{customer.assignee || '其他坐席'}} 接管，你看不到这位顾客的订单与资料
+    </view>
+    <view class="perm-tip" wx:elif="{{customer && customer.isOwner && status !== 'human'}}">
+      当前会话不在人工服务中，顾客资料暂不开放
+    </view>
+
+    <!-- 订单直接列出来：不用先输手机号。顾客名下有几单就显示几单 -->
+    <view wx:if="{{customerLoading && orders.length === 0}}" class="empty">加载订单中…</view>
+    <view wx:elif="{{customerError}}" class="empty">{{customerError}}</view>
+    <view wx:elif="{{customer && customer.isOwner && orders.length === 0}}" class="empty">
+      <view class="empty-icon">🧾</view>
+      <view>这位顾客当前账号下还没有订单</view>
+      <view class="empty-hint">若顾客坚持有单，点下面的「按手机号 / 单号反查」，核验一致就能关联回来</view>
+    </view>
+
+    <block wx:if="{{orders.length > 0}}">
+      <view class="order" wx:for="{{orders}}" wx:key="id">
+        <view class="order-head">
+          <text class="order-id" data-id="{{item.id}}" bindtap="copyId">{{item.id}}</text>
+          <text class="order-status {{item.statusClass}}">{{item.status}}</text>
+        </view>
+
+        <view class="order-item" wx:for="{{item.items}}" wx:for-item="it" wx:key="productId">
+          <image wx:if="{{it.image}}" class="order-img" src="{{it.image}}" mode="aspectFill" />
+          <view wx:else class="order-img order-img-empty">
+            <view class="thumb-ph"></view>
+          </view>
+          <view class="order-item-main">
+            <view class="order-title">{{it.title}}</view>
+            <view class="order-line">
+              <text class="price">¥{{it.priceText}}</text>
+              <text class="order-qty">× {{it.qty}}</text>
+            </view>
+          </view>
+        </view>
+        <view class="order-product" wx:if="{{item.items.length === 0}}">{{item.product}} × {{item.qty}}</view>
+
+        <view class="order-meta">
+          <text>合计 <text class="price">¥{{item.amountText}}</text></text>
+          <text class="order-time">{{item.createdText}}</text>
+        </view>
+
+        <view class="order-row" wx:if="{{item.hasAddress}}">
+          <text class="row-label">收货</text>
+          <text class="row-val">{{item.address.name}} {{item.address.phone}} {{item.addressText}}</text>
+        </view>
+        <view class="order-row" wx:if="{{item.logistics}}">
+          <text class="row-label">物流</text>
+          <text class="row-val">{{item.logistics}}</text>
+        </view>
+        <view class="order-row" wx:if="{{item.remark}}">
+          <text class="row-label">备注</text>
+          <text class="row-val">{{item.remark}}</text>
+        </view>
+        <view class="order-row refund-row" wx:if="{{item.refundState}}">
+          <text class="row-label">售后</text>
+          <text class="row-val refund-val">
+            {{item.refundState}}{{item.refundReason ? ' · ' + item.refundReason : ''}}
+          </text>
+        </view>
+
+        <!-- 一单一个操作条：发单给顾客确认 / 改地址 / 退款 / 发货 / 备注 -->
+        <view class="order-actions">
+          <view class="obtn obtn-primary" data-id="{{item.id}}" bindtap="attachFromList">发订单卡</view>
+          <view
+            class="obtn {{item.canEditAddress ? '' : 'obtn-off'}}"
+            data-id="{{item.id}}"
+            bindtap="openAddr"
+          >{{item.canEditAddress ? '代改地址' : '地址锁定'}}</view>
+          <view
+            class="obtn {{item.canRefund || item.canConfirmRefund ? 'obtn-warn' : 'obtn-off'}}"
+            data-id="{{item.id}}"
+            bindtap="openRefund"
+          >{{item.canConfirmRefund ? '确认退款' : (item.canRefund ? '退款' : '不可退款')}}</view>
+          <view
+            class="obtn {{item.canShip ? '' : 'obtn-off'}}"
+            data-id="{{item.id}}"
+            bindtap="openShip"
+          >{{item.canShip ? '发货' : '不可发货'}}</view>
+          <view
+            class="obtn obtn-ghost {{item.canSendAddressCard ? '' : 'obtn-off'}}"
+            data-id="{{item.id}}"
+            bindtap="sendAddrCard"
+          >{{item.canSendAddressCard ? '顾客自己改' : '自助改锁定'}}</view>
+          <view class="obtn obtn-ghost" data-id="{{item.id}}" bindtap="openRemark">备注</view>
+        </view>
+      </view>
+    </block>
+
+    <!-- 反查：默认收起，需要时再展开，不占主视线 -->
+    <view class="fold" wx:if="{{customer && customer.isOwner}}">
+      <view class="fold-head" bindtap="toggleLookup">
+        <text class="fold-title">找不到这一单？按手机号 / 单号反查</text>
+        <text class="fold-act">{{lookupOpen ? '收起' : '展开'}}</text>
+      </view>
+
+      <block wx:if="{{lookupOpen}}">
+        <view class="fold-body">
+          <view class="lookup-title">按顾客下单手机号查（换设备 / 清了缓存的单都在这儿）</view>
+          <view class="lookup-row">
+            <input class="lookup-input" type="number" maxlength="11" value="{{phoneQuery}}" bindinput="onPhoneQuery" placeholder="顾客下单手机号" />
+            <view class="lookup-btn {{phoneQuery && !phoneLoading ? '' : 'lookup-btn-off'}}" bindtap="doPhoneQuery">
+              {{phoneLoading ? '查询中…' : '查询'}}
+            </view>
+          </view>
+          <view class="phone-chips" wx:if="{{customer.phones.length > 0}}">
+            <text class="phone-chip" wx:for="{{customer.phones}}" wx:key="*this" data-phone="{{item}}" bindtap="pickPhone">{{item}}</text>
+          </view>
+
+          <view class="lookup-result" wx:if="{{phoneResult}}">
+            <view class="lk-line">
+              <text class="lk-ok">手机号 {{phoneResult.phone}} 名下 {{phoneResult.count}} 笔订单</text>
+              <text class="lk-meta" wx:if="{{phoneResult.unclaimed > 0}}">{{phoneResult.unclaimed}} 笔待关联</text>
+            </view>
+            <view class="phone-order" wx:for="{{phoneResult.items}}" wx:key="id">
+              <view class="po-top">
+                <text class="po-id">{{item.id}}</text>
+                <text class="order-status {{item.statusClass}}">{{item.status}}</text>
+              </view>
+              <view class="po-title">{{item.product}} × {{item.qty}} · ¥{{item.amountText}}</view>
+              <view class="po-flag {{item.isCurrentCustomer ? 'po-flag-on' : ''}}">
+                {{item.isCurrentCustomer ? '已属于当前顾客' : '在别的账号下，可关联'}}
+              </view>
+            </view>
+            <view
+              class="claim-all {{phoneResult.unclaimed > 0 && !claiming ? '' : 'claim-all-off'}}"
+              wx:if="{{phoneResult.unclaimed > 0}}"
+              bindtap="claimByPhone"
+            >{{claiming ? '关联中…' : '核验通过，关联到当前顾客'}}</view>
+          </view>
+        </view>
+
+        <view class="fold-body">
+          <view class="lookup-title">顾客说的单号不在上面？按单号反查归属</view>
+          <view class="lookup-row">
+            <input class="lookup-input" value="{{lookupNo}}" bindinput="onLookupNo" placeholder="输入顾客给的订单号" />
+            <view class="lookup-btn {{lookupNo && !lookuping ? '' : 'lookup-btn-off'}}" bindtap="doLookup">
+              {{lookuping ? '查询中…' : '反查'}}
+            </view>
+          </view>
+          <view class="lookup-result" wx:if="{{lookupResult}}">
+            <view class="lk-line" wx:if="{{lookupResult.found}}">
+              <text class="lk-ok">找到订单 {{lookupResult.orderNo}}</text>
+              <text class="lk-meta">{{lookupResult.product}} · ¥{{lookupResult.amount}} · {{lookupResult.status}}</text>
+            </view>
+            <view class="lk-line" wx:else>
+              <text class="lk-warn">没找到订单 {{lookupResult.orderNo}}</text>
+            </view>
+            <view class="lk-reason">{{lookupResult.reason}}</view>
+            <view class="lk-owner" wx:if="{{lookupResult.found}}">
+              归属账号：{{lookupResult.ownerClientId || '未绑定'}}　当前顾客：{{lookupResult.currentClientId || '未识别'}}
+            </view>
+          </view>
+        </view>
+      </block>
+    </view>
+  </scroll-view>
+
+  <!-- ============ 客户 ============ -->
+  <scroll-view class="panel" scroll-y wx:else>
+    <view class="perm-tip" wx:if="{{customer && !customer.isOwner}}">
+      该会话已由 {{customer.assignee || '其他坐席'}} 接管，顾客资料不开放
+    </view>
+    <view class="perm-tip" wx:elif="{{customer && customer.isOwner && status !== 'human'}}">
+      当前会话不在人工服务中，顾客资料暂不开放
+    </view>
+
+    <view class="card" wx:if="{{customer && customer.isOwner}}">
+      <view class="card-title">顾客资料</view>
+      <view class="kv"><text class="kv-k">称呼</text><text class="kv-v">{{customer.name || '微信用户'}}</text></view>
+      <view class="kv"><text class="kv-k">账号</text><text class="kv-v kv-mono">{{customer.clientId || '未识别'}}</text></view>
+      <view class="kv"><text class="kv-k">手机号</text><text class="kv-v">{{phoneText}}</text></view>
+      <view class="kv"><text class="kv-k">备注</text><text class="kv-v">{{customer.customerNote || '未填写'}}</text></view>
+      <view class="card-act" bindtap="openNote">编辑顾客备注</view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">消费概览</view>
+      <view class="stat-grid">
+        <view class="stat">
+          <view class="stat-num">{{stats.orderCount}}</view>
+          <view class="stat-label">订单数</view>
+        </view>
+        <view class="stat">
+          <view class="stat-num">¥{{stats.paidAmount}}</view>
+          <view class="stat-label">已付金额</view>
+        </view>
+      </view>
+      <view class="stat-grid stat-grid-2">
+        <view class="stat stat-mini">
+          <view class="stat-num">{{stats.toShip}}</view>
+          <view class="stat-label">待发货</view>
+        </view>
+        <view class="stat stat-mini">
+          <view class="stat-num">{{stats.unpaid}}</view>
+          <view class="stat-label">待付款</view>
+        </view>
+        <view class="stat stat-mini">
+          <view class="stat-num">{{stats.refunding}}</view>
+          <view class="stat-label">售后</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">服务信息</view>
+      <view class="kv"><text class="kv-k">转人工原因</text><text class="kv-v">{{customer.handoffReason || '未填写'}}</text></view>
+      <view class="kv"><text class="kv-k">接入时间</text><text class="kv-v">{{customer.claimedAt || '尚未接入'}}</text></view>
+      <view class="kv"><text class="kv-k">当前坐席</text><text class="kv-v">{{customer.assignee || '无'}}</text></view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">收货地址簿（{{addresses.length}}）</view>
+      <view wx:if="{{addresses.length === 0}}" class="muted">顾客还没有保存地址</view>
+      <view class="addr" wx:for="{{addresses}}" wx:key="id">
+        <view class="addr-top">
+          <text class="addr-name">{{item.name}}</text>
+          <text class="addr-phone">{{item.phone}}</text>
+          <text class="tag tag-brand" wx:if="{{item.isDefault}}">默认</text>
+          <text class="addr-act" data-id="{{item.id}}" bindtap="openBook">编辑</text>
+        </view>
+        <view class="addr-detail">{{item.region}} {{item.detail}}</view>
+      </view>
+      <view class="add-addr" bindtap="openBook" wx:if="{{customer && customer.isOwner}}">＋ 代顾客新增地址</view>
+    </view>
+  </scroll-view>
+
+  <!-- ============ 改地址弹层 ============ -->
+  <view class="mask" wx:if="{{addrShow}}" bindtap="closeAddr">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head">
+        <text class="sheet-title">修改收货地址</text>
+        <text class="sheet-sub">订单 {{addrOrderId}}</text>
+      </view>
+
+      <view class="field">
+        <text class="field-label">收货人</text>
+        <input class="field-input" value="{{addrForm.name}}" data-field="name" bindinput="onAddrInput" placeholder="姓名" />
+      </view>
+      <view class="field">
+        <text class="field-label">手机号</text>
+        <input class="field-input" type="number" value="{{addrForm.phone}}" data-field="phone" bindinput="onAddrInput" placeholder="11 位手机号" />
+      </view>
+      <view class="field">
+        <text class="field-label">省市区</text>
+        <picker class="field-picker" mode="region" bindchange="onRegionChange">
+          <view class="picker-val {{addrForm.region ? '' : 'picker-empty'}}">{{addrForm.region || '点击选择省市区'}}</view>
+        </picker>
+      </view>
+      <view class="field">
+        <text class="field-label">详细地址</text>
+        <input class="field-input" value="{{addrForm.detail}}" data-field="detail" bindinput="onAddrInput" placeholder="街道 / 门牌号" />
+      </view>
+
+      <view class="sheet-opt" bindtap="toggleSync">
+        <view class="checkbox {{addrForm.syncToBook ? 'checkbox-on' : ''}}">✓</view>
+        <text>同时保存到顾客的地址簿</text>
+      </view>
+
+      <view class="sheet-btns">
+        <view class="sbtn" bindtap="closeAddr">取消</view>
+        <view class="sbtn sbtn-primary {{addrSaving ? 'sbtn-off' : ''}}" bindtap="saveAddr">{{addrSaving ? '保存中…' : '确认修改'}}</view>
+      </view>
+      <view class="sheet-note">修改后会话里会通知顾客；已发货订单不能改地址</view>
+    </view>
+  </view>
+
+  <!-- ============ 代发货弹层 ============ -->
+  <view class="mask" wx:if="{{shipShow}}" bindtap="closeShip">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head">
+        <text class="sheet-title">代发货</text>
+        <text class="sheet-sub">订单 {{shipOrderId}}</text>
+      </view>
+      <view class="field">
+        <text class="field-label">物流单号</text>
+        <input class="field-input" value="{{shipNo}}" bindinput="onShipInput" placeholder="留空则自动生成" />
+      </view>
+      <view class="sheet-btns">
+        <view class="sbtn" bindtap="closeShip">取消</view>
+        <view class="sbtn sbtn-primary {{shipSaving ? 'sbtn-off' : ''}}" bindtap="saveShip">{{shipSaving ? '提交中…' : '确认发货'}}</view>
+      </view>
+      <view class="sheet-note">只有「已付款」订单可以发货，发货后地址不可再改</view>
+    </view>
+  </view>
+
+  <!-- ============ 备注弹层 ============ -->
+  <view class="mask" wx:if="{{remarkShow}}" bindtap="closeRemark">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head">
+        <text class="sheet-title">订单备注</text>
+        <text class="sheet-sub">订单 {{remarkOrderId}}</text>
+      </view>
+      <view class="field">
+        <text class="field-label">备注</text>
+        <input class="field-input" value="{{remarkText}}" bindinput="onRemarkInput" placeholder="仅内部可见，不打扰顾客" />
+      </view>
+      <view class="sheet-btns">
+        <view class="sbtn" bindtap="closeRemark">取消</view>
+        <view class="sbtn sbtn-primary {{remarkSaving ? 'sbtn-off' : ''}}" bindtap="saveRemark">{{remarkSaving ? '保存中…' : '保存备注'}}</view>
+      </view>
+    </view>
+  </view>
+  <!-- ============ 退款弹层 ============ -->
+  <view class="mask" wx:if="{{refundShow}}" bindtap="closeRefund">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head">
+        <text class="sheet-title">{{refundConfirm ? '确认退款到账' : '为顾客申请退款'}}</text>
+        <text class="sheet-sub">订单 {{refundOrderId}} · ¥{{refundAmount}}</text>
+      </view>
+
+      <block wx:if="{{!refundConfirm}}">
+        <view class="chips-label">退款原因（记进订单，复盘用）</view>
+        <view class="chips">
+          <view
+            class="chip {{refundReason === item ? 'chip-on' : ''}}"
+            wx:for="{{refundReasons}}"
+            wx:key="*this"
+            data-v="{{item}}"
+            bindtap="pickRefundReason"
+          >{{item}}</view>
+        </view>
+        <view class="field">
+          <text class="field-label">补充说明</text>
+          <input class="field-input" value="{{refundNote}}" bindinput="onRefundNote" placeholder="顾客原话，选填" />
+        </view>
+        <view class="sheet-note">提交后订单进入「退款中」，顾客端会收到受理通知；退款到账后再点「确认退款」</view>
+      </block>
+
+      <view class="refund-tip" wx:else>
+        确认后订单状态变为「已退款」，¥{{refundAmount}} 原路退回，顾客端立刻收到到账通知。
+      </view>
+
+      <view class="sheet-btns">
+        <view class="sbtn" bindtap="closeRefund">取消</view>
+        <view class="sbtn sbtn-danger {{refundSaving ? 'sbtn-off' : ''}}" bindtap="saveRefund">
+          {{refundSaving ? '提交中…' : (refundConfirm ? '确认已退款' : '提交退款申请')}}
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- ============ 顾客地址簿编辑弹层 ============ -->
+  <view class="mask" wx:if="{{bookShow}}" bindtap="closeBook">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head">
+        <text class="sheet-title">{{bookForm.id ? '修改顾客地址' : '新增顾客地址'}}</text>
+        <text class="sheet-sub">存进顾客地址簿，顾客端可以看到</text>
+      </view>
+
+      <view class="field">
+        <text class="field-label">收货人</text>
+        <input class="field-input" value="{{bookForm.name}}" data-field="name" bindinput="onBookInput" placeholder="姓名" />
+      </view>
+      <view class="field">
+        <text class="field-label">手机号</text>
+        <input class="field-input" type="number" value="{{bookForm.phone}}" data-field="phone" bindinput="onBookInput" placeholder="11 位手机号" />
+      </view>
+      <view class="field">
+        <text class="field-label">省市区</text>
+        <picker class="field-picker" mode="region" bindchange="onBookRegion">
+          <view class="picker-val {{bookForm.region ? '' : 'picker-empty'}}">{{bookForm.region || '点击选择省市区'}}</view>
+        </picker>
+      </view>
+      <view class="field">
+        <text class="field-label">详细地址</text>
+        <input class="field-input" value="{{bookForm.detail}}" data-field="detail" bindinput="onBookInput" placeholder="街道 / 门牌号" />
+      </view>
+
+      <view class="sheet-opt" bindtap="toggleBookDefault">
+        <view class="checkbox {{bookForm.setDefault ? 'checkbox-on' : ''}}">✓</view>
+        <text>设为顾客默认地址</text>
+      </view>
+
+      <view class="sheet-btns">
+        <view class="sbtn" bindtap="closeBook">取消</view>
+        <view class="sbtn sbtn-primary {{bookSaving ? 'sbtn-off' : ''}}" bindtap="saveBook">
+          {{bookSaving ? '保存中…' : '保存'}}
+        </view>
+      </view>
+      <view class="sheet-note">只改地址簿；要改这一单的收货地址，用订单上的「改地址」</view>
+    </view>
+  </view>
+
+  <!-- ============ 顾客备注弹层 ============ -->
+  <view class="mask" wx:if="{{noteShow}}" bindtap="closeNote">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head">
+        <text class="sheet-title">顾客备注</text>
+        <text class="sheet-sub">内部交接用，不发顾客</text>
+      </view>
+      <view class="field">
+        <text class="field-label">备注</text>
+        <input class="field-input" value="{{noteText}}" bindinput="onNoteInput" placeholder="例如：惯用手机号…，上次退过一单" />
+      </view>
+      <view class="sheet-btns">
+        <view class="sbtn" bindtap="closeNote">取消</view>
+        <view class="sbtn sbtn-primary {{noteSaving ? 'sbtn-off' : ''}}" bindtap="saveNote">{{noteSaving ? '保存中…' : '保存'}}</view>
+      </view>
+    </view>
+  </view>
+
+</view>

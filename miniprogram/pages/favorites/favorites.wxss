@@ -1,0 +1,67 @@
+.fav {
+  position: relative;
+  display: flex;
+  gap: 20rpx;
+  padding: 20rpx;
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 20rpx;
+}
+
+.fav-img {
+  width: 150rpx;
+  height: 150rpx;
+  border-radius: 16rpx;
+  background: #eef0f7;
+  flex-shrink: 0;
+}
+
+.fav-img-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9aa0ae;
+  font-size: 22rpx;
+}
+
+.fav-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fav-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  line-height: 38rpx;
+  padding-right: 70rpx;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.fav-foot {
+  margin-top: auto;
+  padding-top: 12rpx;
+}
+
+.fav-foot .price {
+  font-size: 34rpx;
+}
+
+.fav-del {
+  position: absolute;
+  top: 20rpx;
+  right: 20rpx;
+  font-size: 22rpx;
+  color: var(--muted);
+}
+
+.sk-card {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 28rpx;
+}

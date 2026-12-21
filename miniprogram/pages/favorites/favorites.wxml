@@ -1,0 +1,39 @@
+<view wx:if="{{loading}}" class="container">
+  <view class="sk-card"><view class="sk sk-line" style="width: 60%"></view></view>
+</view>
+
+<view wx:elif="{{error}}" class="empty">
+  <view class="empty-icon">📡</view>
+  <view class="empty-text">{{error}}</view>
+  <view class="retry" bindtap="load">重新加载</view>
+</view>
+
+<view wx:elif="{{list.length === 0}}" class="empty">
+  <view class="empty-icon">⭐</view>
+  <view class="empty-text">还没有收藏的商品</view>
+  <view class="retry" bindtap="goShop">去逛逛</view>
+</view>
+
+<block wx:else>
+  <view class="container">
+    <view class="fav" wx:for="{{list}}" wx:key="id">
+      <image
+        wx:if="{{item.image}}"
+        class="fav-img"
+        src="{{item.image}}"
+        mode="aspectFill"
+        data-id="{{item.productId}}"
+        bindtap="goDetail"
+      />
+      <view wx:else class="fav-img fav-img-empty">暂无图</view>
+      <view class="fav-main" data-id="{{item.productId}}" bindtap="goDetail">
+        <view class="fav-title">{{item.title}}</view>
+        <view class="between fav-foot">
+          <text class="price"><text class="yen">¥</text>{{item.priceText}}</text>
+          <text class="tag {{item.stockClass}}">{{item.stockText}}</text>
+        </view>
+      </view>
+      <view class="fav-del" data-id="{{item.productId}}" bindtap="remove">取消</view>
+    </view>
+  </view>
+</block>

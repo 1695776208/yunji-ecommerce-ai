@@ -1,0 +1,88 @@
+<view class="page">
+  <view class="hero">
+    <view class="hero-nav">
+      <view class="hero-main">
+        <view class="hero-title">客服工作台</view>
+        <view class="hero-sub">
+          <view class="online-dot"></view>
+          <text>{{agentName}} · 在线</text>
+        </view>
+      </view>
+      <view class="hero-btn" bindtap="goRole">切换身份</view>
+    </view>
+
+    <view class="stats">
+      <view class="stat stat-hl">
+        <view class="stat-num">{{summary.counts.waiting || 0}}</view>
+        <view class="stat-label">待接入</view>
+      </view>
+      <view class="stat">
+        <view class="stat-num">{{summary.counts.human || 0}}</view>
+        <view class="stat-label">人工中</view>
+      </view>
+      <view class="stat">
+        <view class="stat-num">{{summary.total || 0}}</view>
+        <view class="stat-label">全部会话</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="search">
+    <text class="search-icon">🔍</text>
+    <input
+      class="search-input"
+      placeholder="搜索顾客 ID / 消息 / 转人工原因"
+      value="{{keyword}}"
+      bindinput="onKeyword"
+    />
+    <text class="search-clear" wx:if="{{keyword}}" bindtap="clearKeyword">✕</text>
+  </view>
+
+  <scroll-view class="filters" scroll-x enable-flex>
+    <view
+      class="filter {{filter === item.value ? 'filter-on' : ''}}"
+      wx:for="{{filters}}"
+      wx:key="label"
+      data-value="{{item.value}}"
+      bindtap="setFilter"
+    >{{item.label}}</view>
+  </scroll-view>
+
+  <view class="list">
+    <view wx:if="{{loading}}" class="empty">加载会话中…</view>
+    <view wx:elif="{{error}}" class="empty">{{error}}</view>
+    <view wx:elif="{{items.length === 0}}" class="empty">
+      <view class="empty-icon">💬</view>
+      <view>暂无会话</view>
+    </view>
+
+    <view
+      class="conv"
+      wx:for="{{items}}"
+      wx:key="id"
+      data-id="{{item.id}}"
+      bindtap="openConv"
+    >
+      <view class="avatar {{item.statusClass}}">{{item.avatarText}}</view>
+      <view class="conv-main">
+        <view class="conv-top">
+          <text class="conv-client">{{item.clientId || '匿名访客'}}</text>
+          <text class="conv-time">{{item.timeText}}</text>
+        </view>
+        <view class="conv-last">{{item.lastMessage || '暂无消息'}}</view>
+        <view class="conv-foot">
+          <text class="badge {{item.statusClass}}">{{item.statusText}}</text>
+          <text class="senti-neg" wx:if="{{item.sentiment === '负向'}}">情绪差</text>
+          <text class="conv-reason" wx:if="{{item.handoffReason}}">{{item.handoffReason}}</text>
+          <text class="conv-owner" wx:elif="{{item.assignee}}">接管：{{item.assignee}}</text>
+        </view>
+      </view>
+      <view wx:if="{{item.unread > 0}}" class="unread">{{item.unread}}</view>
+    </view>
+  </view>
+
+  <view class="bottom">
+    <view class="bottom-btn" bindtap="goUser">回到顾客端</view>
+    <view class="bottom-btn ghost" bindtap="logout">退出客服</view>
+  </view>
+</view>

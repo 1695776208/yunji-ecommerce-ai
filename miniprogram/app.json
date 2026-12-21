@@ -1,0 +1,43 @@
+{
+  "pages": [
+    "pages/role/role",
+    "pages/index/index",
+    "pages/category/category",
+    "pages/cart/cart",
+    "pages/mine/mine",
+    "pages/detail/detail",
+    "pages/checkout/checkout",
+    "pages/pay/pay",
+    "pages/orders/orders",
+    "pages/orderDetail/orderDetail",
+    "pages/address/address",
+    "pages/addressEdit/addressEdit",
+    "pages/favorites/favorites",
+    "pages/chat/chat",
+    "pages/review/review",
+    "pages/agent/agent",
+    "pages/agentChat/agentChat"
+  ],
+  "window": {
+    "navigationBarTitleText": "云集优选",
+    "navigationBarBackgroundColor": "#F6F5F2",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#F6F5F2",
+    "backgroundTextStyle": "dark",
+    "enablePullDownRefresh": false
+  },
+  "tabBar": {
+    "color": "#9A968E",
+    "selectedColor": "#161922",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/index/index", "text": "首页" },
+      { "pagePath": "pages/category/category", "text": "分类" },
+      { "pagePath": "pages/cart/cart", "text": "购物袋" },
+      { "pagePath": "pages/mine/mine", "text": "我的" }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

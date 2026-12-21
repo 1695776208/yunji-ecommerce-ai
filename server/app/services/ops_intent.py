@@ -1,0 +1,95 @@
+"""运营问询意图分流：管理后台问的是「货、钱、风险」，不是顾客那套咨询话术。
+
+与客服 `intent.py` 的区别：
+- 客服按「顾客想知道什么」分流（库存/价格/政策/闲聊），答不上就转人工；
+- 运营按「老板想查什么」分流（某件商品档案、还有多少货、有多少紧急的、订单、评价），
+  答不上就如实说库里没有，不许编。
+
+纯函数、规则显式、可单测。商品定位复用客服那套最长公共子串匹配，避免两套口径。
+"""
+from __future__ import annotations
+
+import re
+
+from app.services import intent as customer_intent
+
+# 意图优先级从上到下：先命中先算
+OPS_RULES: list[tuple[str, tuple[str, ...]]] = [
+    (
+        "alerts",
+        (
+            "紧急", "预警", "缺货", "断货", "补货", "要补", "该补", "缺多少",
+            "告急", "风险", "紧张", "安全库存", "能撑", "撑几天", "可售天数",
+        ),
+    ),
+    (
+        "orders",
+        (
+            "订单", "成交", "销售额", "GMV", "gmv", "客单价", "退款", "售后",
+            "待发货", "待付款", "已发货", "完成率", "转化",
+        ),
+    ),
+    (
+        "reviews",
+        ("评价", "评论", "舆情", "差评", "好评", "口碑", "反馈", "负面", "负向", "满意度"),
+    ),
+    (
+        "stock",
+        ("库存", "还有多少货", "还有货", "剩多少", "还有多少", "多少件", "现货", "压货", "囤货", "在库"),
+    ),
+    (
+        "overview",
+        ("概览", "整体", "全店", "总览", "大盘", "运营情况", "情况怎么样", "概况", "汇总"),
+    ),
+]
+
+# 明确指向「某一件商品档案」的信号
+DETAIL_WORDS = (
+    "详细", "详情", "档案", "参数", "规格", "材质", "尺寸", "多重", "重量",
+    "容量", "卖点", "介绍", "信息", "什么价", "多少钱", "价格", "成本",
+    "毛利", "利润", "供应商", "货源", "来源", "链接", "上架", "在售",
+)
+
+# 运营端不该出现的「顾客口吻」：命中就直说本助手不接顾客咨询
+CUSTOMER_VOICE = (
+    "我要退款", "怎么退货", "帮我改地址", "转人工", "人工客服", "快递到哪",
+    "什么时候发货", "给我便宜点", "能便宜吗", "发什么快递", "我买的",
+)
+
+
+def _compact(text: str) -> str:
+    return re.sub(r"[\s,，。！!？?~～.、…:：;；]+", "", text or "")
+
+
+def detect(question: str) -> str:
+    """返回 product / stock / alerts / orders / reviews / overview / unsupported。"""
+    q = (question or "").strip()
+    if not q:
+        return "overview"
+    if any(w in q for w in CUSTOMER_VOICE):
+        return "unsupported"
+    for kind, words in OPS_RULES:
+        if any(w in q for w in words):
+            return kind
+    return "product"  # 剩下的大多是「XX 怎么样 / XX 的情况」，走商品档案
+
+
+def match_product(question: str, products: list[tuple[str, str]]) -> tuple[str, str] | None:
+    """在问句里找商品：复用客服的最长公共子串匹配，口径只有一套。"""
+    return customer_intent.match_product(question, products)
+
+
+def wants_detail(question: str) -> bool:
+    return any(w in (question or "") for w in DETAIL_WORDS)
+
+
+def parse_limit(question: str, default: int = 5, cap: int = 20) -> int:
+    """「列 10 个」这类显式数量：只在写了数字时生效，否则用默认值。
+
+    提取的是问句里孤立的数字，避免把「316 保温杯」里的型号当成条数。
+    """
+    q = question or ""
+    m = re.search(r"(?:列|看|展示|显示|前|top|TOP)\s*(\d{1,2})\s*(?:个|条|款|项|名)?", q)
+    if not m:
+        return default
+    return max(1, min(int(m.group(1)), cap))

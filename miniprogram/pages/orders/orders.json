@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "我的订单",
+  "navigationBarBackgroundColor": "#F6F5F2",
+  "navigationBarTextStyle": "black",
+  "backgroundColor": "#F6F5F2",
+  "enablePullDownRefresh": true
+}

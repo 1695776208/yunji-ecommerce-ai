@@ -1,0 +1,285 @@
+.page {
+  min-height: 100vh;
+  padding-bottom: 40rpx;
+  background: var(--bg);
+}
+
+/* ---------------- 顶部（深祖母绿高级坐席风格） ---------------- */
+.hero {
+  padding: 32rpx 28rpx 62rpx;
+  background: linear-gradient(145deg, #0d2b23 0%, #134638 58%, #1c614d 100%);
+  color: #ffffff;
+  border-bottom-left-radius: 34rpx;
+  border-bottom-right-radius: 34rpx;
+}
+
+.hero-nav {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+}
+
+.hero-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.hero-title {
+  font-size: 38rpx;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+}
+
+.hero-sub {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  opacity: 0.92;
+}
+
+.online-dot {
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  background: #b9ffdc;
+  box-shadow: 0 0 0 6rpx rgba(185, 255, 220, 0.25);
+}
+
+.hero-btn {
+  flex: none;
+  padding: 10rpx 26rpx;
+  border-radius: 999rpx;
+  border: 2rpx solid rgba(255, 255, 255, 0.7);
+  font-size: 23rpx;
+}
+
+.stats {
+  display: flex;
+  gap: 16rpx;
+  margin-top: 28rpx;
+}
+
+.stat {
+  flex: 1;
+  padding: 20rpx 0;
+  border-radius: 20rpx;
+  background: rgba(255, 255, 255, 0.18);
+  text-align: center;
+}
+
+.stat-hl {
+  background: #ffffff;
+  color: #0b8f5a;
+  box-shadow: 0 8rpx 20rpx rgba(0, 0, 0, 0.12);
+}
+
+.stat-num {
+  font-size: 38rpx;
+  font-weight: 700;
+  line-height: 48rpx;
+}
+
+.stat-label {
+  margin-top: 4rpx;
+  font-size: 21rpx;
+  opacity: 0.85;
+}
+
+/* ---------------- 搜索 / 筛选 ---------------- */
+.search {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin: -32rpx 24rpx 0;
+  padding: 0 24rpx;
+  height: 76rpx;
+  background: #ffffff;
+  border-radius: 999rpx;
+  box-shadow: var(--shadow);
+  position: relative;
+  z-index: 2;
+}
+
+.search-icon { font-size: 24rpx; }
+
+.search-input {
+  flex: 1;
+  font-size: 25rpx;
+}
+
+.search-clear {
+  font-size: 24rpx;
+  color: var(--muted);
+  padding: 0 8rpx;
+}
+
+.filters {
+  display: flex;
+  gap: 12rpx;
+  padding: 22rpx 24rpx 6rpx;
+  white-space: nowrap;
+}
+
+.filter {
+  flex: none;
+  padding: 10rpx 26rpx;
+  border-radius: 999rpx;
+  background: #ffffff;
+  color: var(--text-2);
+  font-size: 24rpx;
+  box-shadow: var(--shadow-sm);
+}
+
+.filter.filter-on {
+  background: #0b8f5a;
+  color: #ffffff;
+}
+
+/* ---------------- 会话卡片 ---------------- */
+.list {
+  padding: 18rpx 24rpx;
+}
+
+.conv {
+  position: relative;
+  display: flex;
+  gap: 20rpx;
+  padding: 26rpx;
+  margin-bottom: 18rpx;
+  background: #ffffff;
+  border-radius: 24rpx;
+  box-shadow: var(--shadow-sm);
+}
+
+.avatar {
+  flex: none;
+  width: 84rpx;
+  height: 84rpx;
+  line-height: 84rpx;
+  text-align: center;
+  border-radius: 50%;
+  font-size: 32rpx;
+  font-weight: 700;
+}
+
+.st-waiting { background: var(--warn-soft); color: var(--warn); }
+.st-human { background: var(--ok-soft); color: var(--ok); }
+.st-ai { background: var(--brand-soft); color: var(--brand); }
+.st-closed { background: #f2f3f7; color: var(--muted); }
+
+.conv-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.conv-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.conv-client {
+  font-size: 27rpx;
+  font-weight: 600;
+  line-height: 38rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conv-time {
+  flex: none;
+  font-size: 21rpx;
+  color: var(--muted);
+}
+
+.conv-last {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  color: var(--muted);
+  line-height: 34rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conv-foot {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 14rpx;
+}
+
+.badge {
+  flex: none;
+  display: inline-block;
+  padding: 4rpx 16rpx;
+  border-radius: 999rpx;
+  font-size: 21rpx;
+  font-weight: 600;
+}
+
+.conv-reason,
+.conv-owner {  font-size: 21rpx;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unread {
+  position: absolute;
+  right: 22rpx;
+  top: 22rpx;
+  min-width: 36rpx;
+  height: 36rpx;
+  line-height: 36rpx;
+  text-align: center;
+  padding: 0 10rpx;
+  border-radius: 18rpx;
+  color: #ffffff;
+  background: #f04438;
+  font-size: 20rpx;
+}
+
+.empty {
+  padding: 120rpx 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 26rpx;
+}
+
+.bottom {
+  display: flex;
+  gap: 16rpx;
+  padding: 8rpx 24rpx 40rpx;
+}
+
+.bottom-btn {
+  flex: 1;
+  text-align: center;
+  line-height: 76rpx;
+  border-radius: 999rpx;
+  border: 2rpx solid var(--line);
+  background: #ffffff;
+  color: var(--text-2);
+  font-size: 25rpx;
+}
+
+.bottom-btn.ghost {
+  color: var(--muted);
+}
+
+/* 顾客情绪标：负向的会话排在列表最前，这里再给一个可见的红色小标 */
+.senti-neg {
+  flex: none;
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 19rpx;
+  line-height: 28rpx;
+}

@@ -1,0 +1,99 @@
+<view class="topbar">
+  <view class="search">
+    <text class="search-icon">🔍</text>
+    <input
+      class="search-input"
+      placeholder="搜索商品名称"
+      value="{{keyword}}"
+      bindinput="onKeyword"
+      confirm-type="search"
+    />
+    <text wx:if="{{keyword}}" class="search-clear" bindtap="onClear">✕</text>
+  </view>
+  <scroll-view class="sorts" scroll-x enable-flex>
+    <view
+      class="sort {{sort === item.key ? 'sort-on' : ''}}"
+      wx:for="{{sorts}}"
+      wx:key="key"
+      data-key="{{item.key}}"
+      bindtap="onSort"
+    >{{item.label}}</view>
+  </scroll-view>
+</view>
+
+<view class="body">
+  <!-- 左侧平台导航 -->
+  <scroll-view class="side" scroll-y>
+    <view
+      class="side-item {{(platform === item.name) || (!platform && item.name === '全部') ? 'side-on' : ''}}"
+      wx:for="{{platforms}}"
+      wx:key="name"
+      data-name="{{item.name}}"
+      bindtap="onPlatform"
+    >
+      <view class="side-name">{{item.name}}</view>
+      <view class="side-count">{{item.count}}</view>
+    </view>
+  </scroll-view>
+
+  <!-- 右侧商品 -->
+  <scroll-view class="main" scroll-y scroll-top="{{scrollTop}}">
+    <view wx:if="{{loading}}" class="sk-list">
+      <view class="sk-card" wx:for="{{skeleton}}" wx:key="*this">
+        <view class="sk sk-img"></view>
+        <view class="sk-main">
+          <view class="sk sk-line" style="width: 82%"></view>
+          <view class="sk sk-line" style="width: 46%"></view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:elif="{{error}}" class="empty">
+      <view class="empty-icon">📡</view>
+      <view class="empty-text">{{error}}</view>
+      <view class="retry" bindtap="load">重新加载</view>
+    </view>
+
+    <view wx:elif="{{list.length === 0}}" class="empty">
+      <view class="empty-icon">🧺</view>
+      <view class="empty-text">没有匹配的商品</view>
+      <view class="retry" bindtap="onClear">清空筛选</view>
+    </view>
+
+    <block wx:else>
+      <view class="result-bar">
+        <text class="muted">共 {{list.length}} 件 · 第 {{page}}/{{totalPages}} 页</text>
+        <text class="muted" wx:if="{{keyword}}">「{{keyword}}」</text>
+      </view>
+
+      <view
+        class="goods"
+        wx:for="{{pagedList}}"
+        wx:key="id"
+        data-id="{{item.id}}"
+        bindtap="goDetail"
+        hover-class="goods-hover"
+      >
+        <image wx:if="{{item.image}}" class="goods-img" src="{{item.image}}" mode="aspectFill" lazy-load />
+        <view wx:else class="goods-img goods-img-empty">暂无图</view>
+        <view class="goods-main">
+          <view class="goods-title">{{item.title}}</view>
+          <view class="goods-meta">
+            <text class="tag tag-plain">{{item.platform}}</text>
+            <text class="sales" wx:if="{{item.sales > 0}}">已售 {{item.sales}}</text>
+          </view>
+          <view class="goods-foot">
+            <text class="price"><text class="yen">¥</text>{{item.priceText}}</text>
+            <text class="tag {{item.stockClass}}">{{item.stockText}}</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="mp-pager cat-pager" wx:if="{{totalPages > 1}}">
+        <view class="mp-pager-btn {{page <= 1 ? 'disabled' : ''}}" bindtap="prevPage">上一页</view>
+        <view class="mp-pager-info">{{page}} / {{totalPages}}</view>
+        <view class="mp-pager-btn {{page >= totalPages ? 'disabled' : ''}}" bindtap="nextPage">下一页</view>
+      </view>
+    </block>
+  </scroll-view>
+</view>

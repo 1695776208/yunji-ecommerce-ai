@@ -1,0 +1,139 @@
+<view wx:if="{{loading}}" class="sk-page">
+  <view class="sk sk-hero"></view>
+  <view class="container">
+    <view class="card">
+      <view class="sk sk-line" style="width: 78%"></view>
+      <view class="sk sk-line sk-line-lg" style="width: 42%; margin-top: 24rpx"></view>
+      <view class="sk sk-line" style="width: 55%; margin-top: 24rpx"></view>
+    </view>
+  </view>
+</view>
+
+<view wx:elif="{{error}}" class="empty">
+  <view class="empty-icon">📡</view>
+  <view class="empty-text">{{error}}</view>
+  <view class="retry" bindtap="load">重新加载</view>
+</view>
+
+<block wx:elif="{{product}}">
+  <!-- 主图 -->
+  <view class="hero" bindtap="previewImage">
+    <image
+      wx:if="{{product.image && imageOk}}"
+      class="hero-img"
+      src="{{product.image}}"
+      mode="aspectFill"
+      binderror="onImageError"
+    />
+    <view wx:else class="hero-img hero-empty">
+      <view class="hero-empty-icon">🖼️</view>
+      <view>该商品还没有上传图片</view>
+    </view>
+    <view wx:if="{{product.image && imageOk}}" class="hero-zoom">点击放大</view>
+  </view>
+
+  <view class="container">
+    <!-- 价格与标题 -->
+    <view class="card head-card">
+      <view class="between">
+        <text class="price big"><text class="yen">¥</text>{{product.priceText}}</text>
+        <text class="tag {{product.stock > 0 ? 'tag-ok' : 'tag-out'}}">
+          {{product.stock > 0 ? '库存 ' + product.stock : '已售罄'}}
+        </text>
+      </view>
+      <view class="title">{{product.title}}</view>
+      <view class="meta-row">
+        <text class="tag tag-plain">{{product.platform}}</text>
+        <text class="tag tag-plain">{{product.status}}</text>
+        <text class="muted" wx:if="{{product.sales > 0}}">已售 {{product.sales}}</text>
+      </view>
+      <view class="muted supplier" wx:if="{{product.supplier}}">供应商：{{product.supplier}}</view>
+    </view>
+
+    <!-- 服务保障 -->
+    <view class="card serve">
+      <view class="serve-item">✓ 实物拍摄</view>
+      <view class="serve-item">✓ 库存实时</view>
+      <view class="serve-item">✓ 下单即扣库存</view>
+    </view>
+
+    <!-- 参数 -->
+    <view class="card spec">
+      <view class="spec-title">商品参数</view>
+      <view wx:if="{{product.specs.length > 0}}" class="spec-list">
+        <view class="spec-item" wx:for="{{product.specs}}" wx:key="*this">
+          <text class="spec-dot"></text>
+          <text class="spec-text">{{item}}</text>
+        </view>
+      </view>
+      <view wx:else class="muted">
+        该商品还没有录入参数，可在后台「商品与库存 → 编辑」补上。
+      </view>
+    </view>
+
+    <!-- 评价 -->
+    <view class="card review">
+      <view class="between">
+        <view class="spec-title">买家评价</view>
+        <text class="muted" wx:if="{{reviews.total > 0}}">
+          {{reviews.average}} 分 · {{reviews.total}} 条
+        </text>
+      </view>
+      <view wx:if="{{reviews.total === 0}}" class="muted review-empty">
+        还没有评价。完成订单后可以在「我的订单」里评价。
+      </view>
+      <block wx:else>
+        <view class="review-item" wx:for="{{reviews.items}}" wx:key="id">
+          <view class="between">
+            <text class="review-name">{{item.nickname}}</text>
+            <text class="review-stars">{{item.rating}} 星</text>
+          </view>
+          <view class="review-content">{{item.content}}</view>
+          <view class="muted">{{item.createdAt}}</view>
+        </view>
+      </block>
+    </view>
+
+    <!-- 数量 -->
+    <view class="card qty-card between">
+      <view>
+        <view class="qty-label">购买数量</view>
+        <view class="muted" wx:if="{{product.stock > 0}}">最多可买 {{product.stock}} 件</view>
+      </view>
+      <view class="stepper">
+        <view class="step {{qty <= 1 ? 'step-off' : ''}}" bindtap="minus">−</view>
+        <view class="step-num">{{qty}}</view>
+        <view class="step {{qty >= product.stock ? 'step-off' : ''}}" bindtap="plus">+</view>
+      </view>
+    </view>
+
+    <view class="muted pay-note">
+      下单会真实扣减库存并写入 MySQL（渠道标记为「小程序」）。
+      本端未接入微信支付，订单会停在「待付款」。
+    </view>
+  </view>
+
+  <!-- 底部栏 -->
+  <view class="footer detail-footer">
+    <view class="foot-icon" bindtap="goChat">
+      <text class="foot-emoji">💬</text>
+      <text class="foot-text">客服</text>
+    </view>
+    <view class="foot-icon" bindtap="toggleFavorite">
+      <text class="foot-emoji">{{favorited ? '⭐' : '☆'}}</text>
+      <text class="foot-text">{{favorited ? '已收藏' : '收藏'}}</text>
+    </view>
+    <view class="foot-icon" bindtap="goCart">
+      <text class="foot-emoji">🛒</text>
+      <text class="foot-text">购物车</text>
+    </view>
+    <view
+      class="btn-line add"
+      bindtap="addToCart"
+    >{{adding ? '加入中…' : '加入购物车'}}</view>
+    <view
+      class="btn-primary buy"
+      bindtap="buyNow"
+    >{{product.canBuy ? '立即购买' : '暂时无法下单'}}</view>
+  </view>
+</block>

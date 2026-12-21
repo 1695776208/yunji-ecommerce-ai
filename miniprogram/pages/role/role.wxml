@@ -1,0 +1,40 @@
+<view class="role-page">
+  <view class="hero">
+    <view class="hero-eyebrow">YUNJI SELECT · 云集优选</view>
+    <view class="hero-title">选择您的体验身份</view>
+    <view class="hero-sub">轻奢优选商城与智能坐席工作台一体化演示，随时切换完整闭环</view>
+  </view>
+
+  <view class="notice">
+    <view class="notice-dot"></view>
+    <text>{{configNote}}</text>
+  </view>
+
+  <view class="role-card customer" bindtap="enterUser" hover-class="role-hover">
+    <view class="role-icon">客</view>
+    <view class="role-main">
+      <view class="role-name">尊享顾客端</view>
+      <view class="role-desc">浏览臻品画廊、下单结算、体验 AI 导购与一键转人工</view>
+      <view class="role-tag">当前身份 · 买手商城</view>
+    </view>
+    <view class="role-arrow">›</view>
+  </view>
+
+  <view class="role-card agent" bindtap="enterAgent" hover-class="role-hover">
+    <view class="role-icon agent">服</view>
+    <view class="role-main">
+      <view class="role-name">专属坐席端</view>
+      <view class="role-desc">一键接入工作台，承接顾客会话、查单改址与移交 AI</view>
+      <view class="role-tag green" wx:if="{{agentReady}}">已登录 · {{agentName}}</view>
+      <view class="role-tag" wx:else>演示坐席 · {{agentName || '专属客服'}}</view>
+    </view>
+    <view class="role-arrow">›</view>
+  </view>
+
+  <view class="entry-row" wx:if="{{agentReady}}">
+    <view class="entry-btn" bindtap="goAgentList">进入客服工作台</view>
+    <view class="entry-btn ghost" bindtap="goHome">返回优选商城</view>
+  </view>
+
+  <view class="foot-note">演示一键登录仅在后端开启 AGENT_QUICK_LOGIN 时可用；正式环境请关闭并改用口令登录。</view>
+</view>

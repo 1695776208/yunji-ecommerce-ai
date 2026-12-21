@@ -1,0 +1,37 @@
+# 密钥与本地配置：绝不入库
+.env
+.env.local
+server/.env
+server/.env.local
+
+# 运行时产物与日志
+server/data/uploads/*
+server/data/media/*
+!server/data/uploads/.gitkeep
+!server/data/media/.gitkeep
+server/data/traces/
+server/data/_test_*.txt
+server/deploy/milvus_data/
+*.log
+
+# 依赖与构建
+node_modules/
+web/dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 本地工具与调试产物
+.workbuddy/
+.wbapp_*.genie
+.云集严选_评论测试样本.ref/
+shots/
+*.miora
+/*.mp4
+
+# 微信开发者工具本地私有配置（含本机路径，不应共享）
+miniprogram/project.private.config.json
+
+# 系统垃圾
+.DS_Store
+Thumbs.db

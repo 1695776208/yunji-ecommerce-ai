@@ -1,0 +1,177 @@
+<!-- 品牌顶栏 + 搜索 -->
+<view class="topbar">
+  <view class="brand-row">
+    <view class="brand-title">YUNJI SELECT</view>
+    <view class="brand-pill">严选买手店</view>
+  </view>
+  <view class="search" bindtap="goSearch">
+    <text class="search-icon">⌕</text>
+    <text class="search-ph">探索精选好物、品类或关键词</text>
+    <text class="search-btn">搜索</text>
+  </view>
+</view>
+
+<!-- 画廊级轮播 -->
+<swiper
+  wx:if="{{banners.length > 0}}"
+  class="banner"
+  circular
+  autoplay
+  interval="4200"
+  duration="450"
+  indicator-dots
+  indicator-color="rgba(255,255,255,.35)"
+  indicator-active-color="#f3d8a8"
+>
+  <swiper-item wx:for="{{banners}}" wx:key="id">
+    <view class="banner-item" data-id="{{item.id}}" bindtap="goDetail">
+      <image class="banner-img" src="{{item.image}}" mode="aspectFill" />
+      <view class="banner-mask"></view>
+      <view class="banner-badge">CURATED · 热销臻选</view>
+      <view class="banner-info">
+        <view class="banner-title">{{item.title}}</view>
+        <view class="banner-price">
+          <text class="price"><text class="yen">¥</text>{{item.priceText}}</text>
+          <text class="banner-sales">已售 {{item.sales}}</text>
+        </view>
+      </view>
+    </view>
+  </swiper-item>
+</swiper>
+
+<view class="container">
+  <!-- 黑金概览条 -->
+  <view class="stats-bar">
+    <view class="stat">
+      <view class="stat-num">{{stats.total}}</view>
+      <view class="stat-label">在架臻品</view>
+    </view>
+    <view class="stat-divider"></view>
+    <view class="stat">
+      <view class="stat-num gold">{{stats.on}}</view>
+      <view class="stat-label">现货直发</view>
+    </view>
+    <view class="stat-divider"></view>
+    <view class="stat stat-link" bindtap="goCart">
+      <view class="stat-num">购物袋</view>
+      <view class="stat-label">立即结算 ›</view>
+    </view>
+  </view>
+
+  <!-- 精选品类 -->
+  <view class="section" wx:if="{{categories.length > 0}}">
+    <view class="section-head">
+      <view class="section-title-wrap">
+        <text class="section-title">严选品类</text>
+        <text class="section-en">CATEGORIES</text>
+      </view>
+      <text class="section-more" bindtap="goSearch">全部 ›</text>
+    </view>
+    <view class="cats">
+      <view
+        class="cat"
+        wx:for="{{categories}}"
+        wx:key="name"
+        data-name="{{item.name}}"
+        bindtap="goCategory"
+      >
+        <view class="cat-icon">{{item.icon}}</view>
+        <view class="cat-name">{{item.name}}</view>
+        <view class="cat-count">{{item.count}} 件</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 骨架屏 -->
+  <view wx:if="{{loading}}" class="sk-list">
+    <view class="sk-card" wx:for="{{skeleton}}" wx:key="*this">
+      <view class="sk sk-img"></view>
+      <view class="sk-main">
+        <view class="sk sk-line" style="width: 82%"></view>
+        <view class="sk sk-line" style="width: 46%"></view>
+        <view class="sk sk-line sk-line-lg" style="width: 60%"></view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:elif="{{error}}" class="empty">
+    <view class="empty-icon">📡</view>
+    <view class="empty-text">{{error}}</view>
+    <view class="retry" bindtap="load">重新加载</view>
+  </view>
+
+  <block wx:else>
+    <!-- 热销榜单 -->
+    <view class="section" wx:if="{{hot.length > 0}}">
+      <view class="section-head">
+        <view class="section-title-wrap">
+          <text class="section-title">人气热销</text>
+          <text class="section-en">BESTSELLERS</text>
+        </view>
+        <text class="muted">真实销量排行</text>
+      </view>
+      <scroll-view class="hot-scroll" scroll-x enable-flex>
+        <view
+          class="hot-item"
+          wx:for="{{hot}}"
+          wx:key="id"
+          data-id="{{item.id}}"
+          bindtap="goDetail"
+        >
+          <view class="hot-img-wrap">
+            <image class="hot-img" src="{{item.image}}" mode="aspectFill" lazy-load />
+            <view class="hot-rank">NO.{{index + 1}}</view>
+          </view>
+          <view class="hot-title">{{item.title}}</view>
+          <view class="hot-foot">
+            <text class="price"><text class="yen">¥</text>{{item.priceText}}</text>
+            <text class="hot-sales">已售 {{item.sales}}</text>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+
+    <!-- 全部精选商品（双列精品画廊 + 分页） -->
+    <view id="collection-section" class="section">
+      <view class="section-head">
+        <view class="section-title-wrap">
+          <text class="section-title">全部臻品</text>
+          <text class="section-en">COLLECTION</text>
+        </view>
+        <text class="muted">共 {{stats.total}} 件</text>
+      </view>
+      <view class="goods-grid">
+        <view
+          class="goods-card"
+          wx:for="{{fresh}}"
+          wx:key="id"
+          data-id="{{item.id}}"
+          bindtap="goDetail"
+          hover-class="goods-hover"
+        >
+          <view class="goods-cover-wrap">
+            <image wx:if="{{item.image}}" class="goods-cover" src="{{item.image}}" mode="aspectFill" lazy-load />
+            <view wx:else class="goods-cover goods-img-empty">暂无主图</view>
+            <text class="goods-plat">{{item.platform}}</text>
+          </view>
+          <view class="goods-body">
+            <view class="goods-title">{{item.title}}</view>
+            <view class="goods-foot">
+              <text class="price"><text class="yen">¥</text>{{item.priceText}}</text>
+              <text class="tag {{item.stockClass}}">{{item.stockText}}</text>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 首页分页栏 -->
+      <view class="mp-pager index-pager" wx:if="{{totalPages > 1}}">
+        <view class="mp-pager-btn {{page <= 1 ? 'disabled' : ''}}" bindtap="prevPage">上一页</view>
+        <view class="mp-pager-info">第 {{page}} / {{totalPages}} 页 · 共 {{stats.total}} 件</view>
+        <view class="mp-pager-btn {{page >= totalPages ? 'disabled' : ''}}" bindtap="nextPage">下一页</view>
+      </view>
+
+      <view class="foot-note">YUNJI SELECT · 实时同步官方库存与履约体系</view>
+    </view>
+  </block>
+</view>
