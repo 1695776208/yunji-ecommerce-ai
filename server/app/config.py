@@ -99,8 +99,8 @@ class Settings:
     VISION_BASE_URL = os.getenv("VISION_BASE_URL", "")
     VISION_API_KEY = os.getenv("VISION_API_KEY", "")
 
-    # ---- 免费/多引擎海报生图通道（默认智谱 CogView-3-Flash 免费，保留 Google Nano Banana 可选）----
-    # IMAGE_PROVIDER: auto（默认优先智谱免费）| zhipu | google
+    # ---- 免费/多引擎海报生图通道（默认智谱 CogView-3-Flash 免费，可选硅基流动 Qwen-Image-Edit 参考图锁同款 / Google Nano Banana）----
+    # IMAGE_PROVIDER: auto | siliconflow | zhipu | google
     IMAGE_PROVIDER = os.getenv("IMAGE_PROVIDER", "zhipu").strip().lower()
     IMAGE_BASE_URL = os.getenv(
         "IMAGE_BASE_URL", "https://open.bigmodel.cn/api/paas/v4"
@@ -108,6 +108,12 @@ class Settings:
     IMAGE_MODEL = os.getenv("IMAGE_MODEL", "cogview-3-flash")
     IMAGE_API_KEY = os.getenv("IMAGE_API_KEY", "")
     IMAGE_TIMEOUT = float(os.getenv("IMAGE_TIMEOUT", "90"))
+
+    # 硅基流动（SiliconFlow）参考图编辑通道（Qwen/Qwen-Image-Edit，支持传商品实拍图锁死颜色与外观）
+    # Key 留空时自动复用 EMBEDDING_API_KEY（同为硅基流动账号，零额外配置）
+    SILICONFLOW_IMAGE_BASE_URL = os.getenv("SILICONFLOW_IMAGE_BASE_URL", "").strip()
+    SILICONFLOW_IMAGE_MODEL = os.getenv("SILICONFLOW_IMAGE_MODEL", "Qwen/Qwen-Image-Edit").strip()
+    SILICONFLOW_IMAGE_API_KEY = os.getenv("SILICONFLOW_IMAGE_API_KEY", "").strip()
 
     # ---- 视频生成通道（多引擎：智谱免费 CogVideoX + Google Gemini API / Veo）----
     # VIDEO_PROVIDER: auto（默认，优先已配置的 Google，否则智谱）| google | google_veo | zhipu
@@ -282,12 +288,30 @@ class Settings:
         return bool(self.IMAGE_MODEL and self.zhipu_image_api_key)
 
     @property
+    def siliconflow_image_base_url(self) -> str:
+        return (self.SILICONFLOW_IMAGE_BASE_URL or self.EMBEDDING_API_BASE or "https://api.siliconflow.cn/v1").rstrip("/")
+
+    @property
+    def siliconflow_image_api_key(self) -> str:
+        if self.SILICONFLOW_IMAGE_API_KEY:
+            return self.SILICONFLOW_IMAGE_API_KEY
+        if "siliconflow" in self.siliconflow_image_base_url.lower():
+            return self.EMBEDDING_API_KEY
+        return ""
+
+    @property
+    def siliconflow_image_configured(self) -> bool:
+        return bool(self.SILICONFLOW_IMAGE_MODEL and self.siliconflow_image_api_key)
+
+    @property
     def active_image_provider(self) -> str:
         explicit = (self.IMAGE_PROVIDER or "zhipu").strip().lower()
-        if explicit in {"zhipu", "google"}:
+        if explicit in {"zhipu", "google", "siliconflow"}:
             return explicit
         if self.zhipu_image_configured:
             return "zhipu"
+        if self.siliconflow_image_configured:
+            return "siliconflow"
         if self.google_image_configured:
             return "google"
         return "zhipu"
@@ -296,16 +320,20 @@ class Settings:
     def active_image_model(self) -> str:
         if self.active_image_provider == "google":
             return self.GEMINI_IMAGE_MODEL
+        if self.active_image_provider == "siliconflow":
+            return self.SILICONFLOW_IMAGE_MODEL
         return self.IMAGE_MODEL
 
     @property
     def image_configured(self) -> bool:
         p = (self.IMAGE_PROVIDER or "zhipu").strip().lower()
+        if p == "siliconflow":
+            return self.siliconflow_image_configured
         if p == "zhipu":
             return self.zhipu_image_configured
         if p == "google":
             return self.google_image_configured
-        return self.zhipu_image_configured or self.google_image_configured
+        return self.siliconflow_image_configured or self.zhipu_image_configured or self.google_image_configured
 
     @property
     def video_base_url(self) -> str:

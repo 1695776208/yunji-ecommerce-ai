@@ -216,12 +216,14 @@ class ContentGenerateOut(BaseModel):
 class PosterGenerateIn(BaseModel):
     productId: str = ""
     storyboardId: str = ""
+    referenceImage: str = ""
     count: int = 5
     ratio: str = "9:16"
     provider: str = ""
     model: str = ""
     style: str = ""
     autoDispatch: bool = False
+    lockRealShots: bool = True
 
 
 class PosterRegenerateIn(BaseModel):
@@ -230,6 +232,8 @@ class PosterRegenerateIn(BaseModel):
     provider: str = ""
     model: str = ""
     syncShots: bool = True
+    useRealPhoto: bool = False
+    referenceImage: str = ""
 
 
 class StoryboardDispatchPostersIn(BaseModel):

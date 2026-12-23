@@ -153,6 +153,16 @@
                 placeholder="可选风格，如：清爽极简 / 暖光露营"
                 style="flex: 1; min-width: 150px"
               />
+              <el-checkbox
+                v-if="!selectedPosterProvider?.supportsReferenceImage"
+                v-model="lockRealShots"
+                size="small"
+                border
+                style="margin-right: 0"
+              >
+                实拍锁同款 (#2/#3)
+              </el-checkbox>
+              <el-tag v-else size="small" type="success" effect="light">已启用参考图锁同款</el-tag>
               <el-button
                 type="primary"
                 size="small"
@@ -180,6 +190,21 @@
               <el-progress :percentage="posterProgress" :show-text="false" />
             </div>
 
+            <div v-if="storyMeta.storyTheme || storyMeta.subjectLock" class="story-lock-box">
+              <div v-if="storyMeta.storyTheme" class="story-lock-row">
+                <span class="story-lock-badge">故事主线</span>
+                <strong>{{ storyMeta.storyTheme }}</strong>
+              </div>
+              <div v-if="storyMeta.subjectLock" class="story-lock-row">
+                <span class="story-lock-badge tone-sub">外观锁定</span>
+                <span class="muted">{{ storyMeta.subjectLock }}</span>
+              </div>
+              <div v-if="storyMeta.styleBible" class="story-lock-row">
+                <span class="story-lock-badge tone-style">统一影调</span>
+                <span class="muted">{{ storyMeta.styleBible }}</span>
+              </div>
+            </div>
+
             <div v-if="posters.length">
               <div class="poster-grid">
                 <div v-for="(p, idx) in pagedPosters" :key="p.id" class="poster-card">
@@ -205,11 +230,21 @@
                         size="small"
                         :loading="regeneratingPosterId === p.id"
                         :disabled="posterGenerating"
-                        @click="regenerateOnePoster(p)"
+                        @click="regenerateOnePoster(p, false)"
                       >
                         重画
                       </el-button>
-                      <a :href="p.imageUrl" :download="`poster-${p.seq}.png`" target="_blank" class="poster-link">下载</a>
+                      <el-button
+                        link
+                        type="success"
+                        size="small"
+                        :loading="regeneratingPosterId === p.id"
+                        :disabled="posterGenerating"
+                        @click="regenerateOnePoster(p, true)"
+                      >
+                        实拍
+                      </el-button>
+                      <a :href="p.imageUrl" :download="`poster-${p.seq}.jpg`" target="_blank" class="poster-link">下载</a>
                       <el-button
                         link
                         type="danger"
@@ -478,8 +513,14 @@ const posterCount = ref<number>(5)
 const posterStyle = ref<string>('')
 const posters = ref<PosterAsset[]>([])
 const posterGenerating = ref(false)
+const lockRealShots = ref(false)
 const posterProgress = ref(0)
 const posterNote = ref('')
+const storyMeta = ref<{ storyTheme: string; subjectLock: string; styleBible: string }>({
+  storyTheme: '',
+  subjectLock: '',
+  styleBible: '',
+})
 const regeneratingPosterId = ref('')
 const dispatching = ref(false)
 const posterPage = ref(1)
@@ -605,6 +646,7 @@ function togglePlatform(name: string) {
 function pickProduct(row: Product) {
   selectedProduct.value = row
   pickerVisible.value = false
+  storyMeta.value = { storyTheme: '', subjectLock: '', styleBible: '' }
   loadProductPosters(row.id)
 }
 
@@ -627,13 +669,16 @@ async function startGeneratePosters() {
       retries: 0,
       body: JSON.stringify({
         productId: selectedProduct.value.id,
+        referenceImage: uploadUrl.value || '',
         count: posterCount.value,
         ratio: posterRatio.value,
         provider: posterProvider.value,
         style: posterStyle.value.trim(),
         autoDispatch: false,
+        lockRealShots: selectedPosterProvider.value?.supportsReferenceImage ? false : lockRealShots.value,
       }),
     })
+    storyMeta.value = { storyTheme: '', subjectLock: '', styleBible: '' }
     for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, 2000))
       const t = await api<{
@@ -641,10 +686,20 @@ async function startGeneratePosters() {
         progress: number
         note: string
         error: string
+        storyTheme?: string
+        subjectLock?: string
+        styleBible?: string
         posters: PosterAsset[]
       }>(`/posters/tasks/${taskId}`)
       posterProgress.value = t.progress || posterProgress.value
       posterNote.value = t.note || posterNote.value
+      if (t.storyTheme || t.subjectLock || t.styleBible) {
+        storyMeta.value = {
+          storyTheme: t.storyTheme || storyMeta.value.storyTheme,
+          subjectLock: t.subjectLock || storyMeta.value.subjectLock,
+          styleBible: t.styleBible || storyMeta.value.styleBible,
+        }
+      }
       if (t.posters?.length) {
         posters.value = t.posters
       }
@@ -667,7 +722,7 @@ async function startGeneratePosters() {
   }
 }
 
-async function regenerateOnePoster(p: PosterAsset) {
+async function regenerateOnePoster(p: PosterAsset, useRealPhoto = false) {
   if (IS_MOCK) return
   regeneratingPosterId.value = p.id
   try {
@@ -679,12 +734,14 @@ async function regenerateOnePoster(p: PosterAsset) {
         ratio: posterRatio.value,
         provider: posterProvider.value,
         syncShots: true,
+        useRealPhoto,
+        referenceImage: useRealPhoto ? (uploadUrl.value || '') : '',
       }),
     })
     const idx = posters.value.findIndex((item) => item.id === p.id)
     if (idx >= 0) posters.value[idx] = res.poster
     ElMessage.success(
-      `第 ${p.seq} 张海报已重新免费生成${res.syncedShots ? `，并同步更新 ${res.syncedShots} 个分镜镜头` : ''}`,
+      `第 ${p.seq} 张海报已${useRealPhoto ? '替换为实拍精修图' : '重新免费生成'}${res.syncedShots ? `，并同步更新 ${res.syncedShots} 个分镜镜头` : ''}`,
     )
   } catch (e) {
     ElMessage.error((e as Error).message)
@@ -883,7 +940,13 @@ async function startGenerate() {
 .flex-between { display: flex; justify-content: space-between; align-items: center; }
 .poster-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .poster-progress-box { background: #f6f8ff; border: 1px solid var(--brand-100); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; }
-.poster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
+.poster-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 1280px) { .poster-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.story-lock-box { background: #f8faff; border: 1px solid #dbe6ff; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; display: grid; gap: 5px; font-size: 12px; line-height: 1.5; }
+.story-lock-row { display: flex; align-items: flex-start; gap: 8px; }
+.story-lock-badge { flex: none; background: #2f6bff; color: #fff; font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 5px; margin-top: 1px; }
+.story-lock-badge.tone-sub { background: #0f766e; }
+.story-lock-badge.tone-style { background: #7c3aed; }
 .poster-card { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: #fff; transition: transform 0.15s ease, box-shadow 0.15s ease; }
 .poster-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-card); }
 .poster-img-wrap { position: relative; width: 100%; background: #0f1424; overflow: hidden; }

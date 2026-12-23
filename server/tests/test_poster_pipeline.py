@@ -149,6 +149,95 @@ class PosterPipelineTests(unittest.TestCase):
         self.assertEqual(specs[2]["camera"], "特写")
         self.assertIn("禁止出现任何汉字", specs[0]["prompt"])
 
+    def test_closeup_prompt_hardened_against_drift(self):
+        lock = "米白色翻毛皮圆头厚底月亮靴，白色长绒领口，严禁变成黑色、深棕色或亮面黑皮"
+        drifty = "微距特写绑带与金属鞋眼，鞋面有水珠凝结展现防水，暖黄色灯光，棕色皮革纹理"
+        prompt = poster_planner._compose_locked_prompt(lock, "全程原木窗边暖阳", drifty, camera="特写")
+        self.assertIn(poster_planner.CLOSEUP_MARKER, prompt)
+        self.assertIn("三分之二的整体轮廓", prompt)
+        self.assertIn("统一为米白色系", prompt)
+        body = prompt.split("【本镜画面】", 1)[1]
+        for bad in ("金属", "水珠", "暖黄", "棕色", "微距特写"):
+            self.assertNotIn(bad, body, bad)
+        # 锁定区里的「严禁变成黑色/深棕色」不能被误替换
+        self.assertIn("严禁变成黑色、深棕色", prompt)
+        self.assertLessEqual(len(prompt), 860)
+        # 非特写镜头不加固
+        mid = poster_planner._compose_locked_prompt(lock, "", "45度中景", camera="中景")
+        self.assertNotIn(poster_planner.CLOSEUP_MARKER, mid)
+        # 重画旧 Prompt 时幂等加固
+        again = poster_planner.reinforce_closeup_prompt(prompt)
+        self.assertEqual(again, prompt)
+        old = poster_planner.reinforce_closeup_prompt("微距特写月亮靴绑带金属扣件冷光。商业广告级实拍")
+        self.assertIn(poster_planner.CLOSEUP_MARKER, old)
+        self.assertNotIn("金属", old.split("【本镜画面】", 1)[1])
+
+    def test_siliconflow_qwen_image_edit_payload(self):
+        captured = {}
+
+        class FakeResp:
+            def __init__(self, data=None, content=b""):
+                self._data = data or {}
+                self.content = content
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return self._data
+
+        class FakeClient:
+            def __init__(self, **kw):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def post(self, url, headers=None, json=None):
+                captured["url"] = url
+                captured["json"] = json
+                return FakeResp(data={"images": [{"url": "https://example.com/sf_out.png"}]})
+
+            async def get(self, url):
+                from io import BytesIO
+                from PIL import Image
+                buf = BytesIO()
+                Image.new("RGB", (64, 64), (220, 210, 200)).save(buf, format="PNG")
+                # pad > 2048 bytes using a larger image if needed
+                if len(buf.getvalue()) < 2200:
+                    buf = BytesIO()
+                    Image.effect_noise((128, 128), 30).convert("RGB").save(buf, format="PNG")
+                return FakeResp(content=buf.getvalue())
+
+        from io import BytesIO
+        from PIL import Image
+        ref_buf = BytesIO()
+        Image.new("RGB", (100, 100), (240, 235, 225)).save(ref_buf, format="JPEG")
+
+        with (
+            patch.object(settings, "EMBEDDING_API_KEY", "sk-test-sf"),
+            patch.object(settings, "EMBEDDING_API_BASE", "https://api.siliconflow.cn/v1"),
+            patch.object(settings, "SILICONFLOW_IMAGE_MODEL", "Qwen/Qwen-Image-Edit"),
+            patch.object(image_gen.httpx, "AsyncClient", FakeClient),
+        ):
+            res = asyncio.run(
+                image_gen.generate(
+                    "雪地漫步场景",
+                    ratio="9:16",
+                    provider="siliconflow",
+                    reference_image_bytes=ref_buf.getvalue(),
+                )
+            )
+        self.assertEqual(res["provider"], "siliconflow")
+        self.assertEqual(res["model"], "Qwen/Qwen-Image-Edit")
+        self.assertTrue(captured["url"].endswith("/images/generations"))
+        self.assertTrue(captured["json"]["image"].startswith("data:image/jpeg;base64,"))
+        self.assertIn("严格保持参考图", captured["json"]["prompt"])
+        self.assertEqual(captured["json"]["image_size"], "928x1664")
+
     def test_smart_dispatch_matches_cameras_and_roles(self):
         shots = [
             {"id": "sh-1", "seq": 1, "camera": "全景", "visual": "户外露营草地全景开场", "narration": "周末去露营"},

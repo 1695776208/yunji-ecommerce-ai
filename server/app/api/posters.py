@@ -17,7 +17,7 @@ from app.config import settings
 from app.db import SessionLocal, get_db
 from app.models import PosterAsset, Product, Storyboard, StoryboardShot
 from app.schemas import PosterGenerateIn, PosterRegenerateIn
-from app.services import image_gen, poster_planner, render
+from app.services import image_gen, poster_composer, poster_planner, render
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/posters", tags=["海报"])
@@ -130,12 +130,14 @@ def _run_poster_task(
     task_id: str,
     product_id: str,
     storyboard_id: str,
+    reference_image: str,
     count: int,
     ratio: str,
     provider: str,
     model: str,
     style: str,
     auto_dispatch: bool,
+    lock_real_shots: bool = True,
 ) -> None:
     task = POSTER_TASKS[task_id]
     task.update(status="生成中", progress=5, note="正在读取商品与分镜信息…")
@@ -151,8 +153,10 @@ def _run_poster_task(
             or "电商精选商品"
         )
         desc = product.description if product else ""
-        ref_image = (product.image if product and product.image else "") or (
-            sb.cover if sb and sb.cover else ""
+        ref_image = (
+            (reference_image or "").strip()
+            or (product.image if product and product.image else "")
+            or (sb.cover if sb and sb.cover else "")
         )
         facts = json.loads(sb.facts or "[]") if sb and sb.facts else []
         if product and not facts:
@@ -171,6 +175,7 @@ def _run_poster_task(
             )
         )
         visual_anchor = anchor_info["anchorText"]
+        subject_lock = anchor_info.get("subjectLock") or title
 
         shot_dicts = []
         if sb and sb.shots:
@@ -186,22 +191,29 @@ def _run_poster_task(
                 for s in sorted(sb.shots, key=lambda x: x.seq)
             ]
 
-        task.update(progress=18, note=f"正在策划 {count} 张差异化商业海报脚本…")
-        specs = asyncio.run(
-            poster_planner.plan_posters(
+        task.update(progress=18, note=f"正在锁定统一视觉圣经与 {count} 幕连贯故事线…")
+        plan_meta = asyncio.run(
+            poster_planner.plan_posters_with_meta(
                 product_title=title,
                 visual_anchor=visual_anchor,
                 shots=shot_dicts or None,
                 count=count,
                 ratio=ratio,
                 style=style,
+                subject_lock=subject_lock,
             )
         )
+        specs = plan_meta["posters"]
+        task.update(
+            storyTheme=plan_meta.get("storyTheme", ""),
+            styleBible=plan_meta.get("styleBible", ""),
+            subjectLock=plan_meta.get("subjectLock", subject_lock),
+        )
 
-        # 若使用支持参考图的引擎（如已结算的 Google Nano Banana），提前读取商品原图字节
+        # 提前读取商品实拍图字节（供硅基流动 Qwen-Image-Edit / Google 参考图生图 / 实拍精修共用）
         ref_bytes: bytes | None = None
         ref_mime = "image/jpeg"
-        if target_provider == "google" and ref_image:
+        if (lock_real_shots or target_provider in {"google", "siliconflow"}) and ref_image:
             ref_path = render.resolve_image(ref_image)
             ref_bytes, ref_mime = render.load_image_bytes(ref_path)
 
@@ -209,23 +221,46 @@ def _run_poster_task(
         created_rows: list[PosterAsset] = []
         errors: list[str] = []
         total = len(specs)
+        real_count = 0
 
         for idx, spec in enumerate(specs, 1):
-            task.update(
-                progress=20 + int((idx - 1) / max(total, 1) * 72),
-                note=f"[{target_provider}/{target_model}] 正在生成第 {idx}/{total} 张：{spec['role']} · {spec['title']}",
-            )
-            try:
-                res = asyncio.run(
-                    image_gen.generate(
-                        spec["prompt"],
-                        ratio=ratio,
-                        provider=target_provider,
-                        model=target_model,
-                        reference_image_bytes=ref_bytes,
-                        reference_mime=ref_mime,
-                    )
+            use_real = (
+                lock_real_shots
+                and bool(ref_bytes)
+                and (
+                    spec.get("camera") == "特写"
+                    or any(k in (spec.get("role") or "") for k in ("主体", "高光", "细节", "特写"))
                 )
+            )
+            if use_real:
+                mode = poster_composer.pick_mode(spec.get("role", ""), spec.get("camera", ""), spec.get("seq", idx))
+                task.update(
+                    progress=20 + int((idx - 1) / max(total, 1) * 72),
+                    note=f"[实拍精修/pillow-{mode}] 正在锁死原图生成第 {idx}/{total} 张：{spec['role']} · {spec['title']}",
+                )
+            else:
+                task.update(
+                    progress=20 + int((idx - 1) / max(total, 1) * 72),
+                    note=f"[{target_provider}/{target_model}] 正在生成第 {idx}/{total} 张：{spec['role']} · {spec['title']}",
+                )
+            try:
+                if use_real and ref_bytes:
+                    mode = poster_composer.pick_mode(
+                        spec.get("role", ""), spec.get("camera", ""), spec.get("seq", idx)
+                    )
+                    res = poster_composer.save_composed_poster(ref_bytes, ratio=ratio, mode=mode)
+                    real_count += 1
+                else:
+                    res = asyncio.run(
+                        image_gen.generate(
+                            spec["prompt"],
+                            ratio=ratio,
+                            provider=target_provider,
+                            model=target_model,
+                            reference_image_bytes=ref_bytes,
+                            reference_mime=ref_mime,
+                        )
+                    )
                 row = PosterAsset(
                     id=f"ps-{uuid.uuid4().hex[:10]}",
                     batch_id=batch_id,
@@ -269,7 +304,8 @@ def _run_poster_task(
             dispatched = apply_posters_to_storyboard(db, sb, created_rows, reset_ai_video=True)
 
         summary_note = (
-            f"已生成 {len(created_rows)}/{total} 张海报（{target_provider}/{target_model}）"
+            f"已生成 {len(created_rows)}/{total} 张海报"
+            + (f"（含 {real_count} 张实拍精修锁同款）" if real_count else f"（{target_provider}/{target_model}）")
             + (f" · 已自动派发到 {dispatched['matched']} 个镜头" if dispatched["matched"] else "")
             + (" · 已融合视觉识图锚点" if anchor_info["usedVision"] else "")
         )
@@ -419,12 +455,14 @@ def generate_posters(
         task_id,
         payload.productId,
         payload.storyboardId,
+        payload.referenceImage,
         count,
         ratio,
         payload.provider,
         payload.model,
         payload.style,
         payload.autoDispatch,
+        payload.lockRealShots,
     )
     return ok(
         {
@@ -457,37 +495,59 @@ async def regenerate_poster(
     if not row:
         raise ApiError("海报不存在", 40442, 404)
 
-    target_provider = image_gen.resolve_provider(
-        payload.provider.strip() or row.provider or None,
-        payload.model.strip() or None,
-    )
-    if not image_gen.is_configured(target_provider):
-        raise ApiError(image_gen.reason_unavailable(target_provider), 50005, 503)
-
-    use_prompt = (payload.prompt or "").strip() or row.prompt
     use_ratio = (payload.ratio or "").strip() or row.ratio or "9:16"
-    use_model = (payload.model or "").strip() or image_gen.default_model(target_provider)
+    use_prompt = (payload.prompt or "").strip() or row.prompt
 
-    ref_bytes: bytes | None = None
-    ref_mime = "image/jpeg"
-    if target_provider == "google" and row.product_id:
-        prod = db.get(Product, row.product_id)
-        if prod and prod.image:
-            ref_bytes, ref_mime = render.load_image_bytes(render.resolve_image(prod.image))
-
-    try:
-        res = await image_gen.generate(
-            use_prompt,
-            ratio=use_ratio,
-            provider=target_provider,
-            model=use_model,
-            reference_image_bytes=ref_bytes,
-            reference_mime=ref_mime,
+    if payload.useRealPhoto:
+        ref_src = (payload.referenceImage or "").strip()
+        if not ref_src and row.product_id:
+            prod = db.get(Product, row.product_id)
+            ref_src = prod.image if prod and prod.image else ""
+        ref_path = render.resolve_image(ref_src) if ref_src else None
+        raw_bytes, _ = render.load_image_bytes(ref_path) if ref_path else (None, "")
+        if not raw_bytes:
+            raise ApiError("未找到可用的商品实拍图，请先上传商品图或选择有图的商品", 40042, 400)
+        mode = poster_composer.pick_mode(row.role or "", row.camera or "", int(row.seq or 1))
+        try:
+            res = poster_composer.save_composed_poster(raw_bytes, ratio=use_ratio, mode=mode)
+        except Exception as exc:  # noqa: BLE001
+            raise ApiError(f"实拍精修失败: {exc}", 50007, 500) from exc
+    else:
+        target_provider = image_gen.resolve_provider(
+            payload.provider.strip() or (row.provider if row.provider != "local_real" else "") or None,
+            payload.model.strip() or None,
         )
-    except image_gen.ImageNotConfigured as exc:
-        raise ApiError(str(exc), 50005, 503) from exc
-    except image_gen.ImageGenError as exc:
-        raise ApiError(str(exc), 50006, 502) from exc
+        if not image_gen.is_configured(target_provider):
+            raise ApiError(image_gen.reason_unavailable(target_provider), 50005, 503)
+
+        if not (payload.prompt or "").strip() and render._normalize_camera(row.camera or "") == "特写":
+            # 重画特写时自动补上防漂移加固，避免沿用旧 Prompt 再次画成别款
+            use_prompt = poster_planner.reinforce_closeup_prompt(use_prompt)
+        use_model = (payload.model or "").strip() or image_gen.default_model(target_provider)
+
+        ref_bytes: bytes | None = None
+        ref_mime = "image/jpeg"
+        if target_provider in {"google", "siliconflow"}:
+            ref_src = (payload.referenceImage or "").strip()
+            if not ref_src and row.product_id:
+                prod = db.get(Product, row.product_id)
+                ref_src = prod.image if prod and prod.image else ""
+            if ref_src:
+                ref_bytes, ref_mime = render.load_image_bytes(render.resolve_image(ref_src))
+
+        try:
+            res = await image_gen.generate(
+                use_prompt,
+                ratio=use_ratio,
+                provider=target_provider,
+                model=use_model,
+                reference_image_bytes=ref_bytes,
+                reference_mime=ref_mime,
+            )
+        except image_gen.ImageNotConfigured as exc:
+            raise ApiError(str(exc), 50005, 503) from exc
+        except image_gen.ImageGenError as exc:
+            raise ApiError(str(exc), 50006, 502) from exc
 
     old_url = row.image_url
     row.image_url = res["url"]
