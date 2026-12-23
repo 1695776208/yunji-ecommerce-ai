@@ -1,6 +1,7 @@
 FROM node:20-alpine AS build-web
 WORKDIR /src/web
-ENV NODE_OPTIONS="--max-old-space-size=768"
+ENV NODE_OPTIONS="--max-old-space-size=768" \
+    VITE_USE_MOCK="false"
 COPY web/package*.json ./
 RUN npm ci
 COPY web/ ./
