@@ -29,9 +29,13 @@ last_error: str = ""
 def client() -> MilvusClient:
     global _client
     if _client is None:
-        # 连接超时压到 5 秒：Milvus 没起时快速失败，别让页面等到 10 秒再报错
-        _client = MilvusClient(uri=settings.MILVUS_URI, timeout=5)
-        logger.info("milvus connected: %s", settings.MILVUS_URI)
+        # 本地 Milvus 保持 5s 快速失败；云端 Zilliz Cloud 留 10s 建连余量并自动带上 token
+        is_remote = settings.MILVUS_URI.startswith("https://") or bool(settings.MILVUS_TOKEN)
+        kwargs = {"uri": settings.MILVUS_URI, "timeout": 10 if is_remote else 5}
+        if settings.MILVUS_TOKEN:
+            kwargs["token"] = settings.MILVUS_TOKEN
+        _client = MilvusClient(**kwargs)
+        logger.info("milvus connected: %s (remote=%s)", settings.MILVUS_URI, is_remote)
     return _client
 
 

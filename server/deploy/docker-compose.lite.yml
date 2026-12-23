@@ -1,0 +1,77 @@
+# 2C2G 轻量一键部署：MySQL(限内存) + Backend(无 torch) + Nginx
+# 启动命令（server/ 目录或项目根目录）：
+#   docker compose -f server/deploy/docker-compose.lite.yml up -d --build
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: yunji_mysql_lite
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        export MYSQL_ROOT_PASSWORD="$${DB_PASSWORD:-123456}"
+        export MYSQL_DATABASE="$${DB_NAME:-eshop_ai}"
+        exec docker-entrypoint.sh "$$@"
+      - --
+    command:
+      - mysqld
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --innodb-buffer-pool-size=128M
+      - --innodb-log-buffer-size=8M
+      - --max-connections=50
+      - --performance-schema=OFF
+    volumes:
+      - yunji_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p\"$${DB_PASSWORD:-123456}\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  backend:
+    build:
+      context: ..
+      dockerfile: Dockerfile.lite
+    container_name: yunji_backend_lite
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      EMBEDDING_PROVIDER: cloud
+      FFMPEG_PATH: ffmpeg
+    volumes:
+      - ../data:/app/data
+      - ../media:/app/media
+      - ../uploads:/app/uploads
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/api/health', timeout=5)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+
+  nginx:
+    build:
+      context: ../..
+      dockerfile: server/deploy/Dockerfile.nginx
+    container_name: yunji_nginx_lite
+    restart: unless-stopped
+    ports:
+      - "8081:80"   # 云库存运营管理后台
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  yunji_mysql_data:

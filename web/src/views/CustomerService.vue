@@ -633,7 +633,23 @@ onMounted(async () => {
 .chat-empty-icon { width: 46px; height: 46px; margin: 0 auto 12px; border-radius: 14px; background: var(--brand-50); color: var(--brand); display: grid; place-items: center; font-weight: 700; font-size: 15px; }
 .chat-empty-title { font-weight: 600; margin-bottom: 4px; }
 .chat-empty-sub { font-size: 12.5px; color: var(--muted); }
-.avatar-ai { width: 30px; height: 30px; }
+.msg-row { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 14px; }
+.msg-row.user { justify-content: flex-end; }
+.msg-row.user .msg-body { display: flex; flex-direction: column; align-items: flex-end; max-width: 82%; }
+.msg-body { flex: 1; min-width: 0; }
+.avatar-ai {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--brand-50);
+  color: var(--brand);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 13px;
+  flex: none;
+  margin-top: 2px;
+}
 .typing { display: flex; gap: 4px; align-items: center; }
 .typing span { width: 6px; height: 6px; border-radius: 50%; background: #b6c0d6; animation: blink 1.2s infinite ease-in-out; }
 .typing span:nth-child(2) { animation-delay: .15s; }

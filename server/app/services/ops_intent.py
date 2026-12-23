@@ -57,12 +57,22 @@ CUSTOMER_VOICE = (
 )
 
 
+# 寒暄 / 身份介绍类：直接秒回能力说明，不强行塞库存预警事实
+ABOUT_WORDS = (
+    "介绍一下你自己", "介绍一下你", "你是谁", "你谁", "你是哪位", "你是啥", "你叫什么",
+    "你能做什么", "你能干嘛", "有什么功能", "怎么用", "你会什么",
+    "你好", "您好", "嗨", "在吗",
+)
+
+ABOUT_FILLERS = ("请问", "一下", "啊", "呀", "呢", "吧", "哦", "哈", "吗", "嘛", "么", "啦", "喂")
+
+
 def _compact(text: str) -> str:
     return re.sub(r"[\s,，。！!？?~～.、…:：;；]+", "", text or "")
 
 
 def detect(question: str) -> str:
-    """返回 product / stock / alerts / orders / reviews / overview / unsupported。"""
+    """返回 about / product / stock / alerts / orders / reviews / overview / unsupported。"""
     q = (question or "").strip()
     if not q:
         return "overview"
@@ -71,6 +81,16 @@ def detect(question: str) -> str:
     for kind, words in OPS_RULES:
         if any(w in q for w in words):
             return kind
+    compact = _compact(q).lower()
+    about_hits = [w for w in ABOUT_WORDS if w in compact]
+    if about_hits:
+        residue = compact
+        for w in sorted(about_hits, key=len, reverse=True):
+            residue = residue.replace(w, "")
+        for f in ABOUT_FILLERS:
+            residue = residue.replace(f, "")
+        if len(residue) <= 2:
+            return "about"
     return "product"  # 剩下的大多是「XX 怎么样 / XX 的情况」，走商品档案
 
 

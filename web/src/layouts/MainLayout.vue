@@ -89,7 +89,7 @@ const allRoutes = computed(() =>
 const GROUP_MAP: { name: string; paths: string[] }[] = [
   { name: '经营概览', paths: ['/dashboard', '/inventory'] },
   { name: '商品与订单', paths: ['/products', '/orders'] },
-  { name: 'AI 增长', paths: ['/content', '/knowledge', '/service'] },
+  { name: 'AI 增长', paths: ['/content', '/knowledge', '/service', '/agent-monitor'] },
 ]
 
 const groups = computed(() =>

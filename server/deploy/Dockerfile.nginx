@@ -1,0 +1,12 @@
+FROM node:20-alpine AS build-web
+WORKDIR /src/web
+ENV NODE_OPTIONS="--max-old-space-size=768"
+COPY web/package*.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build
+
+FROM nginx:1.27-alpine
+COPY server/deploy/nginx.lite.conf /etc/nginx/nginx.conf
+COPY --from=build-web /src/web/dist /usr/share/nginx/html
+EXPOSE 80

@@ -26,6 +26,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '运营助手与舆情', icon: 'ChatDotRound' },
       },
       {
+        path: 'agent-monitor',
+        name: 'AgentMonitor',
+        component: () => import('@/views/AgentMonitor.vue'),
+        meta: { title: 'Agent 观测看板', icon: 'Monitor' },
+      },
+      {
         path: 'products',
         name: 'Products',
         component: () => import('@/views/Products.vue'),

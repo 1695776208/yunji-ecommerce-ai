@@ -15,12 +15,14 @@
 │   │   ├── models/         # SQLAlchemy ORM 模型
 │   │   ├── schemas/        # Pydantic 入参/出参
 │   │   └── services/       # RAG、重排、语义缓存、校验、FFmpeg 渲染、TTS、生图/生视频、微信支付等
-│   ├── deploy/             # Milvus standalone docker-compose
+│   ├── deploy/             # Milvus standalone & 2C2G 轻量一键部署 (docker-compose.lite.yml)
 │   ├── tests/              # 单元测试（31 个测试文件）
 │   ├── .env.example        # 环境变量模板
-│   └── requirements.txt
+│   ├── Dockerfile.lite     # 无 torch 轻量后端镜像（适配云端 BGE-M3 + Zilliz Cloud）
+│   ├── requirements.txt
+│   └── requirements.lite.txt
 ├── web/                    # Vue 3 + TypeScript + Element Plus 管理后台
-│   └── src/views/          # 8 个页面：大盘、内容工厂、运营助手与舆情、商品、库存预警、知识库、订单、分镜编辑器
+│   └── src/views/          # 9 个页面：大盘、内容工厂、运营助手与舆情、Agent 观测看板、商品、库存预警、知识库、订单、分镜编辑器
 ├── miniprogram/            # 原生微信小程序（17 个页面，含用户下单、客服、支付与人工坐席端）
 ├── tools/mp-auto/          # 小程序页面/WXML 本地校验辅助脚本
 ├── start.bat / stop.bat    # Windows 本地一键启停脚本（使用前需改 Python 路径）
@@ -29,9 +31,9 @@
 
 ## 技术栈
 
-- **后端**：Python 3.11、FastAPI、SQLAlchemy 2、PyMySQL、Pydantic 2、LangChain / LangGraph
-- **存储与检索**：MySQL 8（业务数据）、Milvus v2.6.7 standalone（向量库）、`bge-m3`（本地 1024 维向量模型）
-- **内容与视频**：OpenAI 兼容 LLM 接口（默认 DeepSeek）、`edge-tts` 配音、FFmpeg 合成、可选接 Google Gemini / 智谱 CogVideoX 图生视频
+- **后端**：Python 3.11、FastAPI、SQLAlchemy 2、PyMySQL、Pydantic 2、LangChain / LangGraph / LangSmith
+- **存储与检索**：MySQL 8（业务数据）、Zilliz Cloud / Milvus v2.6.7（向量库）、`BAAI/bge-m3`（1024 维，支持 SiliconFlow 云端 API / 本地切换）
+- **大模型与容灾**：主引擎 DeepSeek + 备用智谱 `glm-4-flash` 三态熔断自动切换；`edge-tts` 配音、FFmpeg 合成、可选接 Google Gemini / 智谱 CogVideoX 图生视频
 - **管理后台**：Vue 3、TypeScript、Vite 6、Pinia、Vue Router、Element Plus、ECharts
 - **小程序**：微信原生小程序（详见 [miniprogram/README.md](./miniprogram/README.md)）
 
@@ -45,6 +47,7 @@
 - AI 内容工厂 & 分镜编辑器：生成文案、分镜与海报，内置违禁词/极限词与价格事实校验（拦截违规项后再出片）
 - 视频渲染：未配置视频模型时走 FFmpeg + 运镜 + `edge-tts` 配音 + 字幕合成；配置 Gemini 或 CogVideoX Key 后可切到逐镜 AI 图生视频
 - 运营助手与舆情：多工具 ReAct Agent 联动查库存预警、评论舆情并审文案；支持评论 Excel 导入分析
+- Agent 观测看板：实时展示三态熔断器、LangGraph 三图编排拓扑、P50/P95 延迟、Token 统计、语义缓存命中率、滑窗摘要数与最近调用 Trace 明细
 - 订单与售后：订单列表、售后状态流转、人工坐席接入
 
 **Agent 编排（`server/app/agent/`）**
@@ -107,6 +110,14 @@ npm run dev
 ### 5. 小程序
 
 用微信开发者工具导入 `miniprogram/`，勾选「不校验合法域名」。真机调试需把 `miniprogram/config.js` 的 `BASE_URL` 改为电脑局域网 IP。更多说明见 [miniprogram/README.md](./miniprogram/README.md)。
+
+### 6. 2 核 2G 云服务器轻量一键部署（MySQL + 无 torch 后端 + Nginx）
+
+```bash
+cp server/.env.example server/.env  # 填入 MySQL、Zilliz Cloud、SiliconFlow bge-m3 与大模型 Key
+docker compose -f server/deploy/docker-compose.lite.yml up -d --build
+# 管理后台访问: http://服务器IP:8081 （首次启动自动执行 app.bootstrap 建库与种子初始化）
+```
 
 ## 测试
 

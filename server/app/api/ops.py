@@ -350,6 +350,21 @@ async def ops_ask(payload: OpsAskIn, request: Request, db: Session = Depends(get
         raise ApiError("问题不能为空", 40001, 400)
 
     kind = ops_intent.detect(question)
+    if kind == "about":
+        return ok(
+            {
+                "answer": "你好！我是云集优选管理后台的运营助手，只服务店长和运营人员。\n"
+                "你可以直接问我：单品档案/毛利、哪些商品紧急要补货、最近订单与 GMV、评论口碑与差评舆情，或全店整体概览。",
+                "kind": kind,
+                "source": "about",
+                "sourceLabel": "助手说明",
+                "generated": False,
+                "cards": [],
+                "productId": "",
+                "askedAt": datetime.now().strftime("%H:%M"),
+            },
+            request,
+        )
     if kind == "unsupported":
         return ok(
             {
@@ -361,6 +376,7 @@ async def ops_ask(payload: OpsAskIn, request: Request, db: Session = Depends(get
                 "generated": False,
                 "cards": [],
                 "productId": "",
+                "askedAt": datetime.now().strftime("%H:%M"),
             },
             request,
         )

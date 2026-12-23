@@ -280,6 +280,7 @@ def _build_customer_graph(rt: CustomerRuntime):
             "citations": citations,
             "facts": facts,
             "cache_hit": False,
+            "should_stop": False,
             "steps_trace": _trace_step(state, f"rag_retrieve:hits={len(hits)}"),
         }
 
@@ -543,6 +544,26 @@ async def run_customer_graph(
     use_lg = LANGGRAPH_AVAILABLE and settings.AGENT_USE_LANGGRAPH
     engine = "langgraph" if use_lg else "sequential_fallback"
 
+    # 每轮必须显式重置上一轮留在 MemorySaver checkpoint 里的临时输出字段，
+    # 否则 Turn 1 的 should_stop=True / reply / source 会串到 Turn 2（导致新问题复读上一轮回复）。
+    turn_state: CustomerAgentState = {
+        "route": "",
+        "rag_query": "",
+        "rag_hits": [],
+        "rag_top_score": None,
+        "citations": [],
+        "facts": "",
+        "cache_hit": False,
+        "cache_similarity": 0.0,
+        "reply": "",
+        "source": "",
+        "generated": False,
+        "compliance_blocked": False,
+        "compliance_findings": [],
+        "should_stop": False,
+        "steps_trace": [],
+        **init_state,
+    }
     if use_lg:
         try:
             builder = StateGraph(CustomerAgentState)
@@ -577,17 +598,17 @@ async def run_customer_graph(
             builder.add_edge("compliance_post_check", END)
 
             compiled = builder.compile(checkpointer=_CUSTOMER_CHECKPOINTER)
-            tid = init_state.get("conversation_id") or "default"
+            tid = turn_state.get("conversation_id") or "default"
             result: CustomerAgentState = await compiled.ainvoke(
-                init_state,
+                turn_state,
                 config={"configurable": {"thread_id": tid}, "recursion_limit": 12},
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("customer LangGraph failed, fallback to sequential: %s", exc)
             engine = "sequential_fallback"
-            result = await _run_sequential_fallback(init_state, nodes)
+            result = await _run_sequential_fallback(turn_state, nodes)
     else:
-        result = await _run_sequential_fallback(init_state, nodes)
+        result = await _run_sequential_fallback(turn_state, nodes)
 
     llm_trace.record_trace(
         scene="customer_graph",

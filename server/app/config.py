@@ -36,6 +36,7 @@ class Settings:
     DB_NAME = os.getenv("DB_NAME", "eshop_ai")
 
     MILVUS_URI = os.getenv("MILVUS_URI", "http://127.0.0.1:19530")
+    MILVUS_TOKEN = os.getenv("MILVUS_TOKEN", "").strip()
     MILVUS_COLLECTION = os.getenv("MILVUS_COLLECTION", "knowledge_chunks")
 
     EMBEDDING_MODEL_PATH = os.getenv(
@@ -43,6 +44,12 @@ class Settings:
     )
     EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "1024"))
     EMBEDDING_DEVICE = os.getenv("EMBEDDING_DEVICE", "cpu")
+    # 云端 Embedding 优先开关：auto（有 Key 走云端，无 Key 走本地）| cloud | local
+    EMBEDDING_PROVIDER = os.getenv("EMBEDDING_PROVIDER", "auto").strip().lower()
+    EMBEDDING_API_BASE = os.getenv("EMBEDDING_API_BASE", "https://api.siliconflow.cn/v1").strip()
+    EMBEDDING_API_KEY = os.getenv("EMBEDDING_API_KEY", "").strip()
+    EMBEDDING_API_MODEL = os.getenv("EMBEDDING_API_MODEL", "BAAI/bge-m3").strip()
+    EMBEDDING_API_TIMEOUT = float(os.getenv("EMBEDDING_API_TIMEOUT", "20"))
 
     LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.deepseek.com/v1")
     LLM_MODEL = os.getenv("LLM_MODEL", "deepseek-chat")
