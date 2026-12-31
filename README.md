@@ -8,10 +8,11 @@
 
 ## 核心升级亮点
 
-1. **AI 海报工厂 & AI 视频工厂独立并列升级**
+1. **极光磨砂玻璃 UI 与 AI 海报 / 视频工厂 2.0 升级**
+   - **极光磨砂双色中台 + 黑金轻奢小程序**：管理后台支持极光磨砂玻璃（Liquid Glassmorphism）深浅双色主题一键切换；微信小程序升级磨砂动效、真实站内检索与首页「爆款视频直发」置顶橱窗。
    - **AI 海报工厂**：支持多模态大模型「先看商品图出提示词审稿、确认后再出图」（`POST /api/posters/plan`），一键生成旗舰主视觉 / 生活场景 / 工艺材质细节多张 3:4 商业海报，支持自然语言「对话改图」（`POST /api/posters/{id}/chat-edit`）与多平台种草文案合规门禁。
-   - **AI 视频工厂**：支持 5/8/10/15s 音画一体商业大片与真人原生中文口播视频，支持多镜头剧本、单镜对话微调与成片在线预览；无云端视频 Key 时自动回落本地 `FFmpeg + edge-tts` 合成。
-   - **多引擎自动路由与容灾**：生图支持 `Google Flow (Nano Banana 3 / 2.1)`、魔搭社区 `ModelScope (Qwen/Qwen-Image-Edit)`、阿里云千问 `DashScope (qwen-image-2.0 / 3.0)`、硅基流动、智谱 `CogView`、Google Gemini；视频支持 `Google Flow (Omni 1.2 / Veo 3.1)`、阿里云百炼/千问通义万相（`wan2.7-r2v` / `wan2.6-i2v-flash` / `wan2.2-i2v-flash`）、Google Gemini / Veo、智谱 `CogVideoX`。
+   - **AI 视频工厂**：支持 5/8/10/15s 音画一体商业大片与真人原生中文口播视频，支持多镜头剧本、单镜对话微调、精简「生成历史」抽屉与成片在线预览；无云端视频 Key 时自动回落本地 `FFmpeg + edge-tts` 合成。
+   - **多引擎自动路由与容灾**：生图支持 `Google Flow (Nano Banana 3 / 2.1)`、魔搭社区 `ModelScope (Qwen/Qwen-Image-Edit)`、阿里云千问 `DashScope (qwen-image-2.0 / 3.0)`、硅基流动、智谱 `CogView`、Google Gemini；视频支持 `Google Flow (Omni 1.2 / Veo 3.1)`、阿里云百炼/千问通义万相（`wan2.7-r2v` / `wan2.6-i2v-flash` / `wan2.2-i2v-flash`）、Google Gemini / Veo、智谱 `CogVideoX`。（> **提示**：仓库不含任何个人 API Key 或账号登录态，使用 Google API / Google Flow 或国内云端引擎前需先按下方「[AI 引擎与 Google API 配置说明](#3-配置-ai-引擎与-google-api--google-flow必读)」自行配置。）
 2. **爆款海报 & 视频一键同步微信小程序（运营 -> C 端实时闭环）**
    - 新增 `miniprogram_showcases` 橱窗表与 `/api/showcase` 接口：后台生成满意的爆款海报与口播视频后，可一键同步至微信小程序首页「爆款种草区」与商品详情页「海报轮播 / 讲解视频 Tab」，支持同步更新商品主图与**严格幂等防重**。
 3. **生产级高并发、持久化与微服务解耦底座**
@@ -95,7 +96,7 @@
 
 ### LangGraph Agent 编排（`server/app/agent/`）
 - **`customer_graph.py`**：客服多轮对话。支持单句多商品识别（问句显式商品优先于页面绑定商品）、规则早停 -> 语义缓存（相似度 >= 0.95 直接命中）-> 混合 RAG -> 空检索拒答 -> LLM 生成 -> 合规后检；设 `recursion_limit=12` 并在缺 LangGraph 或关闭开关时退回等价顺序流程。
-- **`ops_agent.py`**：运营多工具 ReAct Agent。按店长提问在单轮对话内自动组合库存预警、评论舆情、文案合规审计等工具，`max_steps=4` / `recursion_limit=10` 防止死循环。
+- **`ops_agent.py`**：运营多工具 ReAct Agent。支持多跳复合经营提问（如单轮同时查询多款商品库存、今日订单与差评舆情），自动组合库存预警、评论舆情、文案合规审计等工具，`max_steps=6` / `recursion_limit=16` 防止死循环并在主模型波动时自动平滑兜底。
 - **`approval_graph.py`**：高风险写操作（退款、强行改地址、批量补货、改价）通过 LangGraph `interrupt()` 断点挂起，使用 **SQLite WAL 持久化 `SqliteSaver`** 保存快照，重启不丢状态，人工确认同意/驳回后 `Command(resume=...)` 恢复执行。
 
 ### 微信小程序（`miniprogram/`）
@@ -122,13 +123,49 @@ cd server/deploy
 docker compose up -d
 ```
 
-### 3. 配置并启动后端
+### 3. 配置 AI 引擎与 Google API / Google Flow（必读）
+
+> **重要提示**：本开源仓库**不包含**作者本机的任何 API Key、Google 账号会话或支付凭据。如果你直接克隆运行，演示中用到的 **Google Flow / Google Gemini** 海报与真人口播视频通道**无法直接复用作者环境**，请务必按下方说明配置**你自己的 API Key 或账号授权**，或切换为国内平替/本地免费合成引擎：
+
+#### 方式 A：使用 Google Gemini API（官方 API Key）
+1. 前往 [Google AI Studio](https://aistudio.google.com/apikey) 申请你自己的 `GEMINI_API_KEY`，填入 `server/.env`：
+   ```dotenv
+   GEMINI_API_KEY=你的_Google_AI_Studio_API_Key
+   GEMINI_BILLING_ENABLED=true          # 生图/生视频模型需已在 Google Cloud 绑定结算
+   IMAGE_PROVIDER=google                # 或保持 auto 自动选择
+   VIDEO_PROVIDER=google                # 或 google_veo
+   VIDEO_PROXY=http://127.0.0.1:7890    # 国内网络环境按需填写本地代理，直连留空
+   ```
+2. 注意：未绑定结算的 Google Free Tier 对 `gemini-omni-1.2-flash` / `veo-3.1` / `nano-banana` 等多媒体模型配额通常为 0；若暂无 Google 付费配额，可直接采用方式 B 或方式 C。
+
+#### 方式 B：使用 Google Flow CLI（`gflow`，复现演示同款 Nano Banana 3 海报 + Omni 1.2 真人口播）
+1. 在本机安装 `gflow-cli` 并登录**你自己的 Google Flow 账号**（确保账号具备 Flow 生成额度）：
+   ```bash
+   uv tool install gflow-cli
+   gflow auth login
+   gflow auth status
+   ```
+2. 在 `server/.env` 中填入你自己的 profile 名称与项目 ID：
+   ```dotenv
+   IMAGE_PROVIDER=google_flow
+   VIDEO_PROVIDER=google_flow
+   GFLOW_BIN=gflow
+   GFLOW_PROFILE=你的_gflow_profile_名
+   GFLOW_PROJECT_ID=你的_Flow_项目_UUID
+   ```
+
+#### 方式 C：免代理国内平替 & 零 Key 本地兜底（无 Google 账号也能完整跑通）
+- **核心文本对话 / Agent / 运营助手**：在 `server/.env` 填入你自己的 `LLM_API_KEY`（DeepSeek）及可选备选 `LLM_FALLBACK_API_KEY`（智谱 `glm-4-flash`）。
+- **商业海报生图**：填入魔搭社区 `MODELSCOPE_API_KEY`、阿里云千问 `DASHSCOPE_API_KEY` 或硅基流动 `EMBEDDING_API_KEY` 即可自动路由，无需 Google 账号。
+- **宣传视频生成**：填入阿里云百炼/千问 `DASHSCOPE_API_KEY`（通义万相）或智谱 `VIDEO_API_KEY`；**即便完全不配任何云端视频 Key，系统也会自动降级为本地 `FFmpeg + edge-tts` 合成带货短视频**，不会崩溃。
+
+### 4. 配置并启动后端
 
 ```bash
 cd server
 pip install -r requirements.txt
 cp .env.example .env
-# 按本机环境修改 server/.env 里的数据库密码、第三方模型 Key 等配置
+# 按本机环境修改 server/.env 里的数据库密码与上方所需的第三方模型 Key
 python -m app.run
 ```
 
@@ -136,11 +173,11 @@ python -m app.run
 
 未填写第三方 Key 时各模块均会优雅降级、不会崩溃：
 - 未配 `LLM_API_KEY`：文案/剧本生成返回明确的 `503`（`code: 50001`），客服与运营 Agent 自动走规则/确定性兜底。
-- 未配云端生图/视频 Key：视频自动回落本地 FFmpeg + `edge-tts` 合成模式。
+- 未配 Google API / Google Flow / 云端视频 Key：视频自动回落本地 FFmpeg + `edge-tts` 合成模式。
 - 未配 `OSS_*` / `REDIS_URL`：存储自动走本地签名直传、异步任务队列自动走本地内存模式。
 - 未配 `WXPAY_*` / `PDD_*`：对应支付与采集功能保持未启用状态，不影响其余模块运行。
 
-### 4. 启动管理后台
+### 5. 启动管理后台
 
 ```bash
 cd web
@@ -152,7 +189,7 @@ npm run dev
 
 默认访问 `http://localhost:8081`，Vite 自动将 `/api`、`/uploads`、`/media` 代理到 `http://127.0.0.1:3000`。
 
-### 5. 启动微信小程序
+### 6. 启动微信小程序
 
 用微信开发者工具导入 `miniprogram/`，勾选「不校验合法域名」。真机调试需将 `miniprogram/config.js` 的 `BASE_URL` 改为电脑局域网 IP。更多说明见 [miniprogram/README.md](./miniprogram/README.md)。
 

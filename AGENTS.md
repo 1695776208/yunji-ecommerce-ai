@@ -29,7 +29,7 @@ server/
 │   ├── api/                     # 18 个业务路由模块（含新增 showcase.py 爆款海报/视频一键同步小程序）
 │   ├── agent/                   # LangGraph 三图编排（approval_graph 已升级 WAL 持久化 SqliteSaver Checkpointer）
 │   │   ├── customer_graph.py    # C 端客服：规则早停 -> 0.95 语义缓存 -> 混合 RAG -> 空检索拒答 -> LLM -> 合规后检
-│   │   ├── ops_agent.py         # B 端运营多工具 ReAct（库存预警/评论舆情/文案合规审计，max_steps=4 / recursion_limit=10）
+│   │   ├── ops_agent.py         # B 端运营多工具 ReAct（支持多跳复合提问、库存/舆情/合规工具，max_steps=6 / recursion_limit=16）
 │   │   ├── approval_graph.py    # 高风险操作 interrupt() 人工审批断点（持久化 SqliteSaver，重启不丢）
 │   │   └── state.py / tools.py  # 图状态定义与工具注册
 │   ├── models/ & schemas/       # 17 张 ORM 表模型（含 miniprogram_showcases）与 Pydantic Schema
@@ -42,7 +42,7 @@ server/
 │       ├── inventory.py / forecast.py / opinion.py / opinion_excel.py / sentiment.py / excel_import.py
 │       └── wxpay.py / pdd_client.py / pdd_link.py / agent_auth.py / agent_ops.py / order_card.py
 ├── deploy/                      # Milvus standalone、2C2G 轻量部署 (docker-compose.lite.yml) & 微服务编排 (docker-compose.microservices.yml)
-├── scripts/                     # benchmark_high_concurrency.py（100并发抢单/幂等/5M带宽OSS/10万订单游标压测）
+├── scripts/                     # benchmark_high_concurrency.py（压测）、seed_live_demo_activity.py（真实演示数据）、generate_flow_ads.py（可选 Flow 批量生图/视频）
 ├── evals/                       # high_concurrency_benchmark_report.md/.json
 ├── tests/                       # 32 个测试文件（430 条 unittest 用例，兼容 pytest）
 └── .env.example                 # 环境变量模板
@@ -102,6 +102,7 @@ npm run build
 3. **无外部 Key 优雅降级**：
    - 未配 `LLM_API_KEY`：内容生成返回明确的 `503`（`code: 50001`），客服和运营 Agent 自动走规则/确定性兜底；
    - **AI 海报工厂 & AI 视频工厂（独立并列入口）**：支持多引擎自动/手动路由——生图支持 `Google Flow (Nano Banana 3 / 2.1)`、魔搭社区 `Qwen/Qwen-Image-Edit`、阿里云千问 `qwen-image-2.0 / 3.0`、硅基流动、智谱与 Gemini，支持 `POST /api/posters/plan` 先看图审稿再出图与 `POST /api/posters/{id}/chat-edit` 对话改图；视频支持 `Google Flow (Omni 1.2 / Veo 3.1)`、阿里云百炼/千问通义万相（`wan2.7-r2v` / `wan2.6-i2v-flash` / `wan2.2-i2v-flash`）、Gemini / Veo 与智谱，未配视频 Key 时自动回落本地 `FFmpeg + edge-tts`；两者均支持通过 `POST /api/showcase/publish` 一键幂等同步至微信小程序；
+   - **Google API / Google Flow 凭据隔离提示**：仓库不含任何个人 Google API Key 或 `gflow` 登录会话；新部署者如需启用 Google Gemini API 须自备 `GEMINI_API_KEY`（多媒体模型需开启结算并设 `GEMINI_BILLING_ENABLED=true`，国内按需配 `VIDEO_PROXY`），如需启用 Google Flow CLI 须本机登录个人 `gflow` 账号并在 `server/.env` 填入个人 `GFLOW_PROFILE` / `GFLOW_PROJECT_ID`，否则可直接使用国内多引擎或本地 FFmpeg 兜底；
    - `EMBEDDING_PROVIDER=auto`：优先使用 `EMBEDDING_API_KEY`（SiliconFlow 云端 `BAAI/bge-m3`），余额不足/异常时 `rag.search` 自动降级为空结果不抛 500，否则回落本地 `EMBEDDING_MODEL_PATH`。
 4. **视觉特征提取 (`server/app/services/image_analysis.py`)**：默认走纯 PIL/NumPy 确定性算法（颜色量化、背景平坦度、主体边界框，零 API 成本），仅在配置 VLM 时补全语义标签。
 5. **高风险审批图边界 (`server/app/agent/approval_graph.py`)**：完整跑通 LangGraph `interrupt()` + `Command(resume)` 断点审批流，当前 `_execute_or_reject()` 仅返回执行/驳回状态，不直接修改业务订单表；如需接入真实写库操作，需先确认业务影响并补充事务与单测。

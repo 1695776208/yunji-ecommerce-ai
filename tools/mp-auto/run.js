@@ -2,7 +2,7 @@
 const automator = require('miniprogram-automator')
 const path = require('path')
 
-const OUT = 'D:\\ai+电商\\shots'
+const OUT = path.join(__dirname, '..', '..', 'shots')
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 

@@ -41,7 +41,7 @@ class Settings:
     MILVUS_COLLECTION = os.getenv("MILVUS_COLLECTION", "knowledge_chunks")
 
     EMBEDDING_MODEL_PATH = os.getenv(
-        "EMBEDDING_MODEL_PATH", r"D:\python\pythonProject\data\models\bge-m3"
+        "EMBEDDING_MODEL_PATH", "./models/bge-m3"
     )
     EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "1024"))
     EMBEDDING_DEVICE = os.getenv("EMBEDDING_DEVICE", "cpu")
@@ -69,7 +69,7 @@ class Settings:
         "1", "true", "yes", "on"
     }
     RAG_RERANK_MODEL_PATH = os.getenv(
-        "RAG_RERANK_MODEL_PATH", r"D:\python\pythonProject\data\bge-reranker-large"
+        "RAG_RERANK_MODEL_PATH", "./models/bge-reranker-large"
     )
     RAG_SEMANTIC_CACHE_ENABLED = os.getenv("RAG_SEMANTIC_CACHE_ENABLED", "true").strip().lower() in {
         "1", "true", "yes", "on"
