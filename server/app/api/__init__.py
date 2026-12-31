@@ -14,6 +14,7 @@ from app.api import (
     posters,
     products,
     shop,
+    showcase,
     storyboards,
     system,
     uploads,
@@ -31,6 +32,7 @@ api_router.include_router(storyboards.router)
 api_router.include_router(orders.router)
 api_router.include_router(pay.router)
 api_router.include_router(shop.router)
+api_router.include_router(showcase.router)
 api_router.include_router(chat.router)
 api_router.include_router(ops.router)
 api_router.include_router(inventory.router)

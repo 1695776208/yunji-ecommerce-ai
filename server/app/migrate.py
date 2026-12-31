@@ -50,8 +50,12 @@ COLUMNS: list[tuple[str, str, str, str | None]] = [
 # (表, 索引名, 建索引语句)：不存在才建，幂等
 INDEXES: list[tuple[str, str, str]] = [
     ("orders", "idx_orders_channel", "CREATE INDEX idx_orders_channel ON orders (channel)"),
+    ("orders", "idx_orders_created_id", "CREATE INDEX idx_orders_created_id ON orders (created_at, id)"),
+    ("orders", "idx_orders_status_created_id", "CREATE INDEX idx_orders_status_created_id ON orders (status, created_at, id)"),
+    ("orders", "idx_orders_client_created_id", "CREATE INDEX idx_orders_client_created_id ON orders (client_id, created_at, id)"),
     ("products", "idx_products_external_id", "CREATE INDEX idx_products_external_id ON products (external_id)"),
     ("products", "idx_products_import_batch", "CREATE INDEX idx_products_import_batch ON products (import_batch)"),
+    ("products", "idx_products_status_created_id", "CREATE INDEX idx_products_status_created_id ON products (status, created_at, id)"),
     ("orders", "idx_orders_client_id", "CREATE INDEX idx_orders_client_id ON orders (client_id)"),
 ]
 
@@ -187,6 +191,28 @@ TABLES: list[tuple[str, str]] = [
             INDEX idx_pay_out_trade_no (out_trade_no),
             INDEX idx_pay_transaction (transaction_id),
             INDEX idx_pay_channel (channel)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        """,
+    ),
+    (
+        "miniprogram_showcases",
+        """
+        CREATE TABLE IF NOT EXISTS miniprogram_showcases (
+            id VARCHAR(64) NOT NULL PRIMARY KEY,
+            media_type VARCHAR(16) NOT NULL DEFAULT 'poster',
+            source_id VARCHAR(64) NOT NULL DEFAULT '',
+            product_id VARCHAR(64) NOT NULL DEFAULT '',
+            product_title VARCHAR(255) NOT NULL DEFAULT '',
+            title VARCHAR(128) NOT NULL DEFAULT '',
+            media_url VARCHAR(512) NOT NULL DEFAULT '',
+            cover_url VARCHAR(512) NOT NULL DEFAULT '',
+            placement VARCHAR(32) NOT NULL DEFAULT 'home_feed',
+            sort_order INT NOT NULL DEFAULT 100,
+            status VARCHAR(16) NOT NULL DEFAULT '已上架',
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_showcase_placement_status (placement, status, sort_order),
+            INDEX idx_showcase_product (product_id, status),
+            INDEX idx_showcase_source (source_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
         """,
     ),

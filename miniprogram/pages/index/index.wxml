@@ -1,33 +1,112 @@
-<!-- 品牌顶栏 + 搜索 -->
+<!-- 品牌顶栏 + 实时可用搜索框 -->
 <view class="topbar">
   <view class="brand-row">
     <view class="brand-title">YUNJI SELECT</view>
     <view class="brand-pill">严选买手店</view>
   </view>
-  <view class="search" bindtap="goSearch">
+  <view class="search">
     <text class="search-icon">⌕</text>
-    <text class="search-ph">探索精选好物、品类或关键词</text>
-    <text class="search-btn">搜索</text>
+    <input
+      class="search-input"
+      placeholder="搜索保温杯、午睡枕、双肩包或关键词"
+      value="{{searchKeyword}}"
+      confirm-type="search"
+      bindinput="onSearchInput"
+      bindconfirm="onSearchConfirm"
+    />
+    <text wx:if="{{searchKeyword}}" class="search-clear" bindtap="onClearSearch">✕</text>
+    <text class="search-btn" bindtap="onSearchConfirm" hover-class="tap-active">搜索</text>
+  </view>
+
+  <!-- 实时联想搜索结果浮层 -->
+  <view wx:if="{{searchKeyword}}" class="search-dropdown">
+    <view wx:if="{{searchResults.length > 0}}">
+      <view
+        class="search-res-item"
+        wx:for="{{searchResults}}"
+        wx:key="id"
+        data-id="{{item.id}}"
+        bindtap="goDetailFromSearch"
+        hover-class="cell-press"
+      >
+        <image class="search-res-img" src="{{item.image}}" mode="aspectFill" />
+        <view class="search-res-main">
+          <view class="search-res-title">{{item.title}}</view>
+          <view class="search-res-foot">
+            <text class="price"><text class="yen">¥</text>{{item.priceText}}</text>
+            <text wx:if="{{item.hasVideo}}" class="video-mini-tag">▶ 含口播视频</text>
+            <text class="muted">已售 {{item.sales}}</text>
+          </view>
+        </view>
+      </view>
+      <view class="search-res-more" bindtap="goCategoryWithKeyword">在分类页查看全部匹配结果 ›</view>
+    </view>
+    <view wx:else class="search-res-empty">未找到「{{searchKeyword}}」相关商品</view>
   </view>
 </view>
 
-<!-- 画廊级轮播 -->
+<!-- 首屏优先展示：AI 爆款视频一键下发橱窗（有视频的商品最先展示） -->
+<view class="top-showcase" wx:if="{{showcaseItems.length > 0}}">
+  <view class="section-head">
+    <view class="section-title-wrap">
+      <text class="section-title">爆款视频直发</text>
+      <text class="section-en">FLOW VIDEO · 一键同步</text>
+    </view>
+    <text class="muted">{{videoShowcaseCount}} 条口播 · {{showcaseItems.length}} 组</text>
+  </view>
+  <scroll-view class="showcase-scroll" scroll-x enable-flex>
+    <view
+      class="showcase-card {{item.mediaType === 'video' ? 'is-video-card' : ''}}"
+      wx:for="{{showcaseItems}}"
+      wx:key="id"
+      data-index="{{index}}"
+      bindtap="onTapShowcase"
+      hover-class="card-press"
+      hover-stay-time="120"
+    >
+      <view class="showcase-cover-wrap">
+        <image class="showcase-cover" src="{{item.coverUrl}}" mode="aspectFill" lazy-load />
+        <view class="showcase-scrim"></view>
+        <view class="showcase-type-pill {{item.mediaType === 'video' ? 'is-video' : ''}}">
+          {{item.mediaType === 'video' ? '▶ 真人口播' : '✦ 品牌海报'}}
+        </view>
+        <view wx:if="{{item.mediaType === 'video'}}" class="showcase-play-orb">
+          <view class="showcase-play-ring"></view>
+          <text class="showcase-play-tri">▶</text>
+        </view>
+      </view>
+      <view class="showcase-title">{{item.title}}</view>
+      <view class="showcase-sub" wx:if="{{item.productTitle}}">{{item.productTitle}}</view>
+    </view>
+  </scroll-view>
+</view>
+
+<!-- 画廊级 3D 缩放景深轮播（优先展示已下发 Flow 视频/海报的旗舰爆款） -->
 <swiper
   wx:if="{{banners.length > 0}}"
   class="banner"
   circular
   autoplay
   interval="4200"
-  duration="450"
+  duration="480"
+  previous-margin="28rpx"
+  next-margin="28rpx"
+  bindchange="onBannerChange"
   indicator-dots
   indicator-color="rgba(255,255,255,.35)"
   indicator-active-color="#f3d8a8"
 >
-  <swiper-item wx:for="{{banners}}" wx:key="id">
-    <view class="banner-item" data-id="{{item.id}}" bindtap="goDetail">
+  <swiper-item wx:for="{{banners}}" wx:key="id" class="banner-slide">
+    <view
+      class="banner-item {{currentBanner === index ? 'is-active' : 'is-side'}}"
+      data-id="{{item.id}}"
+      bindtap="goDetail"
+      hover-class="tap-active"
+      hover-stay-time="120"
+    >
       <image class="banner-img" src="{{item.image}}" mode="aspectFill" />
       <view class="banner-mask"></view>
-      <view class="banner-badge">CURATED · 热销臻选</view>
+      <view class="banner-badge">{{item.hasVideo ? '▶ FLOW 口播视频 · 旗舰爆款' : 'CURATED · 热销臻选'}}</view>
       <view class="banner-info">
         <view class="banner-title">{{item.title}}</view>
         <view class="banner-price">
@@ -58,8 +137,35 @@
     </view>
   </view>
 
+  <!-- 9:16 液态磨砂爆款口播播放弹窗 -->
+  <view wx:if="{{activeVideo}}" class="video-modal" catchtap="closeVideoModal">
+    <view class="video-sheet" catchtap="">
+      <view class="video-sheet-head">
+        <view class="video-sheet-meta">
+          <text class="video-live-dot"></text>
+          <text class="video-sheet-title">{{activeVideo.title}}</text>
+        </view>
+        <text class="video-sheet-close" bindtap="closeVideoModal" hover-class="tap-active">✕</text>
+      </view>
+      <view class="video-stage">
+        <video
+          class="video-player"
+          src="{{activeVideo.mediaUrl}}"
+          poster="{{activeVideo.coverUrl}}"
+          autoplay
+          controls
+          show-center-play-btn
+          object-fit="cover"
+        />
+      </view>
+      <view class="video-sheet-foot" wx:if="{{activeVideo.productId}}">
+        <view class="video-buy-btn" bindtap="goVideoProduct" hover-class="tap-active">查看同款商品 ›</view>
+      </view>
+    </view>
+  </view>
+
   <!-- 精选品类 -->
-  <view class="section" wx:if="{{categories.length > 0}}">
+  <view class="section reveal-sec" wx:if="{{categories.length > 0}}">
     <view class="section-head">
       <view class="section-title-wrap">
         <text class="section-title">严选品类</text>
@@ -74,6 +180,8 @@
         wx:key="name"
         data-name="{{item.name}}"
         bindtap="goCategory"
+        hover-class="card-press"
+        hover-stay-time="110"
       >
         <view class="cat-icon">{{item.icon}}</view>
         <view class="cat-name">{{item.name}}</view>
@@ -117,6 +225,8 @@
           wx:key="id"
           data-id="{{item.id}}"
           bindtap="goDetail"
+          hover-class="card-press"
+          hover-stay-time="120"
         >
           <view class="hot-img-wrap">
             <image class="hot-img" src="{{item.image}}" mode="aspectFill" lazy-load />
@@ -147,11 +257,13 @@
           wx:key="id"
           data-id="{{item.id}}"
           bindtap="goDetail"
-          hover-class="goods-hover"
+          hover-class="card-press"
+          hover-stay-time="120"
         >
           <view class="goods-cover-wrap">
             <image wx:if="{{item.image}}" class="goods-cover" src="{{item.image}}" mode="aspectFill" lazy-load />
             <view wx:else class="goods-cover goods-img-empty">暂无主图</view>
+            <text wx:if="{{item.hasVideo}}" class="goods-video-tag">▶ 口播视频</text>
             <text class="goods-plat">{{item.platform}}</text>
           </view>
           <view class="goods-body">

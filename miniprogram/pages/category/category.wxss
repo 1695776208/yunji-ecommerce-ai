@@ -3,8 +3,10 @@
   top: 0;
   z-index: 10;
   padding: 16rpx 24rpx 14rpx;
-  background: var(--bg);
-  border-bottom: 1rpx solid var(--line);
+  background: rgba(245, 243, 238, 0.8);
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  border-bottom: 1rpx solid rgba(255, 255, 255, 0.65);
 }
 
 .search {
@@ -14,9 +16,9 @@
   height: 70rpx;
   padding: 0 24rpx;
   border-radius: 999rpx;
-  background: #ffffff;
-  border: 1rpx solid #e7e4dc;
-  box-shadow: 0 4rpx 14rpx rgba(20, 23, 31, 0.03);
+  background: rgba(255, 255, 255, 0.88);
+  border: 1rpx solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 6rpx 18rpx -6rpx rgba(20, 23, 31, 0.06);
 }
 
 .search-icon {
@@ -47,11 +49,12 @@
   flex-shrink: 0;
   padding: 8rpx 28rpx;
   border-radius: 999rpx;
-  background: #ffffff;
-  border: 1rpx solid var(--line);
+  background: rgba(255, 255, 255, 0.82);
+  border: 1rpx solid var(--glass-border);
   color: var(--text-2);
   font-size: 23rpx;
   line-height: 38rpx;
+  transition: background 0.22s var(--ease-spring), color 0.22s ease, transform 0.2s var(--ease-spring);
 }
 
 .sort-on {
@@ -59,6 +62,7 @@
   border-color: var(--brand);
   color: #f9eedb;
   font-weight: 600;
+  box-shadow: 0 6rpx 16rpx -4rpx rgba(22, 25, 34, 0.28);
 }
 
 /* ---------- 左右布局 ---------- */
@@ -69,20 +73,23 @@
 
 .side {
   width: 176rpx;
-  background: #efede8;
+  background: rgba(235, 232, 224, 0.72);
   flex-shrink: 0;
+  padding: 12rpx 10rpx;
+  box-sizing: border-box;
 }
 
 .side-item {
-  padding: 30rpx 12rpx;
+  padding: 24rpx 10rpx;
+  margin-bottom: 8rpx;
   text-align: center;
-  border-left: 6rpx solid transparent;
-  transition: background 0.15s ease;
+  border-radius: 18rpx;
+  transition: background 0.22s var(--ease-spring), transform 0.2s var(--ease-spring), box-shadow 0.22s ease;
 }
 
 .side-on {
-  background: var(--bg);
-  border-left-color: var(--gold);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 6rpx 18rpx -6rpx rgba(20, 23, 31, 0.1);
 }
 
 .side-name {
@@ -120,14 +127,19 @@
   gap: 20rpx;
   padding: 20rpx;
   background: var(--card);
-  border-radius: 22rpx;
-  border: 1rpx solid rgba(20, 23, 31, 0.045);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-radius: 24rpx;
+  border: 1rpx solid var(--glass-border);
   box-shadow: var(--shadow-sm);
   margin-bottom: 20rpx;
+  transition: transform 0.22s var(--ease-spring), box-shadow 0.22s ease;
+  animation: mpFadeUp 0.36s var(--ease-spring) both;
 }
 
 .goods-hover {
-  background: #fbfaf7;
+  transform: scale(0.978);
+  background: rgba(255, 255, 255, 0.96);
 }
 
 .goods-img {

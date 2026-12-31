@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.core import ApiError, ok, page
 from app.config import settings
 from app.db import get_db
-from app.models import Product
+from app.models import MiniProgramShowcase, Product
 from app.schemas import ProductCreate, ProductOut, ProductUpdate
 from app.services import excel_import
 
@@ -336,11 +336,47 @@ def undo_import(batch: str, request: Request, db: Session = Depends(get_db)):
 
 @router.get("/{product_id}")
 def get_product(product_id: str, request: Request, db: Session = Depends(get_db)):
-    """单商品详情：小程序详情页与深链直接按 id 取，不依赖列表上下文。
-
-    必须声明在 /summary 之后，否则 "summary" 会被当成 product_id 吃掉。
-    """
+    """单商品详情：小程序详情页与深链直接按 id 取，并自动附带已一键同步的爆款海报与讲解视频。"""
     product = db.get(Product, product_id)
     if not product:
         raise ApiError("商品不存在", 40401, 404)
-    return ok(ProductOut.model_validate(product).model_dump(), request)
+    data = ProductOut.model_validate(product).model_dump()
+    showcases = (
+        db.query(MiniProgramShowcase)
+        .filter(
+            MiniProgramShowcase.product_id == product_id,
+            MiniProgramShowcase.status == "已上架",
+        )
+        .order_by(MiniProgramShowcase.sort_order.desc(), MiniProgramShowcase.created_at.desc())
+        .all()
+    )
+    seen_posters: set[str] = set()
+    posters_out: list[dict] = []
+    seen_videos: set[str] = set()
+    videos_out: list[dict] = []
+    for s in showcases:
+        if s.media_type == "poster" and s.media_url not in seen_posters:
+            seen_posters.add(s.media_url)
+            posters_out.append(
+                {
+                    "id": s.id,
+                    "title": s.title,
+                    "mediaUrl": s.media_url,
+                    "coverUrl": s.cover_url or s.media_url,
+                    "placement": s.placement,
+                }
+            )
+        elif s.media_type == "video" and s.media_url not in seen_videos:
+            seen_videos.add(s.media_url)
+            videos_out.append(
+                {
+                    "id": s.id,
+                    "title": s.title,
+                    "mediaUrl": s.media_url,
+                    "coverUrl": s.cover_url or product.image or "",
+                    "placement": s.placement,
+                }
+            )
+    data["showcasePosters"] = posters_out
+    data["showcaseVideos"] = videos_out
+    return ok(data, request)

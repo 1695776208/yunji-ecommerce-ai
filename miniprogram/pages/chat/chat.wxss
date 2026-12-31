@@ -1,11 +1,12 @@
-/* ================= 顶部品牌条 ================= */
+/* ================= 顶部品牌条（统一曜石黑 × 香槟金） ================= */
 .role-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 20rpx 24rpx;
-  background: linear-gradient(135deg, #5b6cff, #7b6bff);
+  background: linear-gradient(135deg, #161922 0%, #2a3144 100%);
   color: #ffffff;
+  border-bottom: 1rpx solid rgba(243, 216, 168, 0.2);
 }
 
 .role-bar-left {
@@ -22,7 +23,8 @@
   line-height: 64rpx;
   text-align: center;
   border-radius: 20rpx;
-  background: rgba(255, 255, 255, 0.22);
+  background: linear-gradient(135deg, #f3d8a8, #c79a53);
+  color: #161922;
   font-size: 28rpx;
   font-weight: 700;
 }
@@ -158,6 +160,7 @@
   margin-bottom: 28rpx;
   display: flex;
   flex-direction: column;
+  animation: mpFadeUp 0.32s var(--ease-spring) both;
 }
 
 .msg-me { align-items: flex-end; }
@@ -598,8 +601,11 @@
   align-items: center;
   gap: 12rpx;
   padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
-  background: #ffffff;
-  border-top: 2rpx solid var(--line);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border-top: 1rpx solid var(--glass-border);
+  box-shadow: 0 -8rpx 26rpx rgba(20, 23, 31, 0.05);
 }
 
 .chat-input {
@@ -656,19 +662,25 @@
   right: 0;
   top: 0;
   bottom: 0;
-  background: rgba(15, 20, 35, 0.45);
+  background: rgba(15, 20, 35, 0.48);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   display: flex;
   align-items: flex-end;
   z-index: 50;
+  animation: mpModalFade 0.22s ease-out both;
 }
 
 .sheet {
   width: 100%;
   max-height: 78vh;
   padding: 28rpx 28rpx calc(24rpx + env(safe-area-inset-bottom));
-  background: #ffffff;
-  border-radius: 32rpx 32rpx 0 0;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border-radius: 34rpx 34rpx 0 0;
   box-sizing: border-box;
+  animation: mpSheetIn 0.34s var(--ease-spring) both;
 }
 
 .sheet-head {

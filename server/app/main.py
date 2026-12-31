@@ -39,9 +39,12 @@ app.add_middleware(
 @app.middleware("http")
 async def request_id_middleware(request: Request, call_next):
     rid = request.headers.get("X-Request-Id") or f"req-{uuid.uuid4().hex[:12]}"
+    trace_id = request.headers.get("X-Trace-Id") or rid
     request.state.request_id = rid
+    request.state.trace_id = trace_id
     response = await call_next(request)
     response.headers["X-Request-Id"] = rid
+    response.headers["X-Trace-Id"] = trace_id
     return response
 
 
@@ -127,9 +130,9 @@ def health():
                 "provider": settings.active_image_provider,
                 "model": settings.active_image_model,
                 "detail": (
-                    "免费海报生图已就绪（支持 5 张分镜海报批量生成并派发到镜头）"
+                    "Google Flow 商业海报生成已就绪（支持每品 3 张差异化 3:4 商业海报）"
                     if settings.image_configured
-                    else "未配置生图密钥：填 IMAGE_API_KEY（或复用智谱 VISION_API_KEY）后启用"
+                    else "未配置生图引擎：请确认 gflow CLI 或图像 API 配置后启用"
                 ),
             },
             "video": (
@@ -138,11 +141,21 @@ def health():
                     "provider": settings.active_video_provider,
                     "model": settings.active_video_model,
                     "endpoint": (
-                        settings.gemini_base_url
-                        if settings.active_video_provider in {"google", "google_veo"}
-                        else settings.video_base_url
+                        "flow.google.com (gflow CLI)"
+                        if settings.active_video_provider == "google_flow"
+                        else (
+                            settings.dashscope_base_url
+                            if settings.active_video_provider == "dashscope"
+                            else (
+                                settings.gemini_base_url
+                                if settings.active_video_provider in {"google", "google_veo"}
+                                else settings.video_base_url
+                            )
+                        )
                     ),
-                    "detail": "出片支持「免费海报首帧 → 免费 CogVideoX 图生视频」与极速海报运镜两种模式",
+                    "detail": (
+                        "出片主推 Google Flow（Omni 1.2 / Veo 3.1）生成 9:16 竖屏真人原生中文口播宣传片"
+                    ),
                 }
                 if settings.video_configured
                 else {

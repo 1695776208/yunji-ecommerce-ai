@@ -16,7 +16,7 @@ from app.api.core import ApiError, ok
 from app.config import settings
 from app.db import SessionLocal, get_db
 from app.models import PosterAsset, Product, Storyboard, StoryboardShot
-from app.schemas import PosterGenerateIn, PosterRegenerateIn
+from app.schemas import PosterChatEditIn, PosterCleanRefIn, PosterGenerateIn, PosterPlanIn, PosterRegenerateIn
 from app.services import image_gen, poster_composer, poster_planner, render
 
 logger = logging.getLogger(__name__)
@@ -67,7 +67,15 @@ def apply_posters_to_storyboard(
         }
         for s in shots
     ]
-    poster_dicts = [poster_to_dict(p) for p in posters]
+    # 智能派发给视频分镜时，自动过滤掉带卖点文字的电商海报（poster-ecom-*）
+    usable_posters = (
+        posters
+        if manual_mapping
+        else [p for p in posters if "poster-ecom-" not in (p.image_url or "")]
+    )
+    if not usable_posters:
+        return {"matched": 0, "assignments": []}
+    poster_dicts = [poster_to_dict(p) for p in usable_posters]
     matches = poster_planner.match_posters_to_shots(
         shot_dicts,
         poster_dicts,
@@ -138,6 +146,9 @@ def _run_poster_task(
     style: str,
     auto_dispatch: bool,
     lock_real_shots: bool = True,
+    ecommerce_layout: bool = False,
+    highlights: list[str] | None = None,
+    custom_specs: list[dict[str, Any]] | None = None,
 ) -> None:
     task = POSTER_TASKS[task_id]
     task.update(status="生成中", progress=5, note="正在读取商品与分镜信息…")
@@ -153,8 +164,17 @@ def _run_poster_task(
             or "电商精选商品"
         )
         desc = product.description if product else ""
+        clean_ref_cached = ""
+        if product and product.extra:
+            try:
+                ex_obj = json.loads(product.extra)
+                if isinstance(ex_obj, dict) and ex_obj.get("cleanRefImage"):
+                    clean_ref_cached = str(ex_obj["cleanRefImage"]).strip()
+            except json.JSONDecodeError:
+                pass
         ref_image = (
             (reference_image or "").strip()
+            or clean_ref_cached
             or (product.image if product and product.image else "")
             or (sb.cover if sb and sb.cover else "")
         )
@@ -165,7 +185,7 @@ def _run_poster_task(
         target_provider = image_gen.resolve_provider(provider or None, model or None)
         target_model = (model or "").strip() or image_gen.default_model(target_provider)
 
-        task.update(progress=10, note="正在识别商品实拍外观特征（免费视觉锚点）…")
+        task.update(progress=10, note="正在识别商品实拍外观特征（视觉锚点提取）…")
         anchor_info = asyncio.run(
             poster_planner.extract_visual_anchor(
                 product_title=title,
@@ -187,35 +207,122 @@ def _run_poster_task(
                     "visual": s.visual,
                     "caption": s.caption,
                     "narration": s.narration,
+                    "params": render._shot_params_dict(s),
                 }
                 for s in sorted(sb.shots, key=lambda x: x.seq)
             ]
 
-        task.update(progress=18, note=f"正在锁定统一视觉圣经与 {count} 幕连贯故事线…")
-        plan_meta = asyncio.run(
-            poster_planner.plan_posters_with_meta(
-                product_title=title,
-                visual_anchor=visual_anchor,
-                shots=shot_dicts or None,
-                count=count,
-                ratio=ratio,
-                style=style,
-                subject_lock=subject_lock,
-            )
-        )
-        specs = plan_meta["posters"]
-        task.update(
-            storyTheme=plan_meta.get("storyTheme", ""),
-            styleBible=plan_meta.get("styleBible", ""),
-            subjectLock=plan_meta.get("subjectLock", subject_lock),
-        )
-
-        # 提前读取商品实拍图字节（供硅基流动 Qwen-Image-Edit / Google 参考图生图 / 实拍精修共用）
+        # 提前读取商品实拍图字节（供 Qwen4-Max 多模态看图策划 + 阿里云千问 Qwen-Image-2.0 生图共用）
         ref_bytes: bytes | None = None
         ref_mime = "image/jpeg"
-        if (lock_real_shots or target_provider in {"google", "siliconflow"}) and ref_image:
+        if ref_image:
             ref_path = render.resolve_image(ref_image)
             ref_bytes, ref_mime = render.load_image_bytes(ref_path)
+
+        use_native_typography = (
+            ecommerce_layout
+            and not bool(sb and shot_dicts)
+            and target_provider in {"modelscope", "dashscope", "siliconflow", "google"}
+        )
+
+        clean_custom = [
+            s for s in (custom_specs or []) if isinstance(s, dict) and str(s.get("prompt") or "").strip()
+        ]
+        if clean_custom:
+            # 严格按用户审阅/修改后的提示词草案出图，不再额外重策划，绝不跑偏浪费钱
+            specs = [
+                {
+                    "seq": int(s.get("seq") or i),
+                    "role": str(s.get("role") or f"海报{i}")[:24],
+                    "camera": render._normalize_camera(str(s.get("camera") or "中景")),
+                    "title": str(s.get("title") or title[:12])[:36],
+                    "subtitle": str(s.get("subtitle") or "")[:36],
+                    "badges": [str(b).strip()[:10] for b in (s.get("badges") or []) if str(b).strip()][:3]
+                    if isinstance(s.get("badges"), list)
+                    else [],
+                    "layoutStyle": str(s.get("layoutStyle") or "flagship_pills"),
+                    "cleanPhotoPrompt": str(s.get("cleanPhotoPrompt") or "").strip(),
+                    "prompt": str(s.get("prompt") or "").strip(),
+                    "targetShotId": str(s.get("targetShotId") or ""),
+                    "needsProduct": bool(s.get("needsProduct", True)),
+                    "sceneMode": "storyboard" if bool(sb and shot_dicts) else "poster",
+                    "nativeTypography": bool(s.get("nativeTypography", use_native_typography)),
+                }
+                for i, s in enumerate(clean_custom, 1)
+            ]
+            plan_meta = {
+                "storyTheme": "",
+                "styleBible": "",
+                "subjectLock": subject_lock,
+                "productInsights": [],
+                "plannerModel": "user-confirmed",
+                "posters": specs,
+            }
+            product_insights: list[str] = []
+            task.update(progress=18, note=f"已按你确认的 {len(specs)} 条提示词开始精准出图…")
+        else:
+            task.update(
+                progress=16,
+                note=f"Qwen4-Max 首席产品设计师正在看图深度剖析优势并策划 {count} 张{'大牌设计海报' if use_native_typography else '商业视觉方案'}…",
+            )
+            plan_meta = asyncio.run(
+                poster_planner.plan_posters_with_meta(
+                    product_title=title,
+                    visual_anchor=visual_anchor,
+                    shots=shot_dicts or None,
+                    count=count,
+                    ratio=ratio,
+                    style=style,
+                    subject_lock=subject_lock,
+                    native_typography=use_native_typography,
+                    reference_image_bytes=ref_bytes,
+                    reference_mime=ref_mime,
+                )
+            )
+            specs = plan_meta["posters"]
+            product_insights = plan_meta.get("productInsights") or []
+            task.update(
+                storyTheme=plan_meta.get("storyTheme", ""),
+                styleBible=plan_meta.get("styleBible", ""),
+                subjectLock=plan_meta.get("subjectLock", subject_lock),
+                productInsights=product_insights,
+                plannerModel=plan_meta.get("plannerModel", ""),
+            )
+
+        is_storyboard_mode = bool(sb and shot_dicts)
+        # 旗舰海报版式卖点提炼：彻底摒弃「库存3件」「已热销1+件」与冗长 1688 标题堆砌，只保留精炼产品优势词
+        ecom_highlights = [str(h).strip()[:9] for h in (highlights or []) if str(h).strip()]
+        if not ecom_highlights:
+            for f in facts:
+                ft = str(f.get("text") if isinstance(f, dict) else f or "").strip()
+                if ft and not any(bad in ft for bad in ("1688", "售价", "库存", "平台", "来源")) and len(ft) <= 12:
+                    ecom_highlights.append(ft[:9])
+            if not ecom_highlights:
+                # 从商品视觉锚点与描述提取干净短卖点词
+                cand_src = f"{plan_meta.get('subjectLock') or ''} {desc or ''} {title}"
+                for kw, tag in (
+                    ("记忆棉", "慢回弹支撑"),
+                    ("冰丝", "冰丝透气"),
+                    ("透气", "清爽不闷热"),
+                    ("护颈", "科学护颈"),
+                    ("环抱", "环抱贴合"),
+                    ("U型", "人体工学"),
+                    ("午睡", "工位午休"),
+                    ("不锈钢", "316L内胆"),
+                    ("保温", "长效锁温"),
+                    ("轻便", "轻盈便携"),
+                    ("防水", "防泼水耐磨"),
+                    ("亲肤", "亲肤柔软"),
+                ):
+                    if kw in cand_src and tag not in ecom_highlights:
+                        ecom_highlights.append(tag)
+            for fallback_tag in ("精选材质", "匠心工艺", "质感升级"):
+                if len(ecom_highlights) < 3 and fallback_tag not in ecom_highlights:
+                    ecom_highlights.append(fallback_tag)
+        # 精炼旗舰副标题（绝不印 30 字 1688 垃圾标题）
+        flagship_subtitle = (plan_meta.get("storyTheme") or "").strip()[:22]
+        if not flagship_subtitle or len(flagship_subtitle) > 22:
+            flagship_subtitle = " · ".join(ecom_highlights[:2])
 
         batch_id = f"pb-{uuid.uuid4().hex[:10]}"
         created_rows: list[PosterAsset] = []
@@ -224,8 +331,11 @@ def _run_poster_task(
         real_count = 0
 
         for idx, spec in enumerate(specs, 1):
+            needs_product = bool(spec.get("needsProduct", True))
+            # 分镜剧照模式绝不走 lock_real_shots 硬贴带文字的 1688 白底原图！
             use_real = (
-                lock_real_shots
+                (not is_storyboard_mode)
+                and lock_real_shots
                 and bool(ref_bytes)
                 and (
                     spec.get("camera") == "特写"
@@ -239,9 +349,10 @@ def _run_poster_task(
                     note=f"[实拍精修/pillow-{mode}] 正在锁死原图生成第 {idx}/{total} 张：{spec['role']} · {spec['title']}",
                 )
             else:
+                scene_tag = "真人分镜剧照" if is_storyboard_mode else "电商海报底图"
                 task.update(
                     progress=20 + int((idx - 1) / max(total, 1) * 72),
-                    note=f"[{target_provider}/{target_model}] 正在生成第 {idx}/{total} 张：{spec['role']} · {spec['title']}",
+                    note=f"[{target_provider}/{target_model}] 正在生成第 {idx}/{total} 张{scene_tag}：{spec['role']} · {spec['title']}",
                 )
             try:
                 if use_real and ref_bytes:
@@ -251,16 +362,51 @@ def _run_poster_task(
                     res = poster_composer.save_composed_poster(ref_bytes, ratio=ratio, mode=mode)
                     real_count += 1
                 else:
+                    # 痛点引入镜（needsProduct=False）不传白底商品原图，防止 Qwen-Image-Edit 把商品强焊在画面中央
+                    shot_ref_bytes = ref_bytes if needs_product else None
+                    # 魔搭免费 Qwen/Qwen-Image-Edit 走「极简无字纯摄影大片 → 思源矢量高清排版」双阶段，100% 杜绝小字乱码与长文注意力稀释
+                    use_clean_vector_stage = (
+                        target_provider == "modelscope"
+                        and ecommerce_layout
+                        and not is_storyboard_mode
+                    )
+                    gen_prompt = (
+                        (spec.get("cleanPhotoPrompt") or spec["prompt"])
+                        if use_clean_vector_stage
+                        else spec["prompt"]
+                    )
                     res = asyncio.run(
                         image_gen.generate(
-                            spec["prompt"],
+                            gen_prompt,
                             ratio=ratio,
                             provider=target_provider,
                             model=target_model,
-                            reference_image_bytes=ref_bytes,
+                            reference_image_bytes=shot_ref_bytes,
                             reference_mime=ref_mime,
                         )
                     )
+
+                # 思源矢量高清排版：
+                # 1) 魔搭免费通道固定走「无字纯摄影大片 + 思源黑/宋体精准排版」，彻底零乱码、零断字；
+                # 2) 其他未开启原生排版的文生图通道也走此排版层。
+                need_vector_overlay = (
+                    ecommerce_layout
+                    and not is_storyboard_mode
+                    and res.get("path")
+                    and (target_provider == "modelscope" or not spec.get("nativeTypography"))
+                )
+                if need_vector_overlay:
+                    spec_badges = spec.get("badges") if isinstance(spec.get("badges"), list) else None
+                    laid = poster_composer.overlay_ecommerce_layout(
+                        res["path"],
+                        title=(spec.get("title") or title[:12]).strip(),
+                        subtitle=(spec.get("subtitle") or flagship_subtitle).strip(),
+                        highlights=(spec_badges or ecom_highlights)[:3],
+                        layout_style=str(spec.get("layoutStyle") or "flagship_pills"),
+                    )
+                    res["url"] = laid["url"]
+                    res["path"] = laid["path"]
+                    res["bytes"] = laid["bytes"]
                 row = PosterAsset(
                     id=f"ps-{uuid.uuid4().hex[:10]}",
                     batch_id=batch_id,
@@ -304,7 +450,7 @@ def _run_poster_task(
             dispatched = apply_posters_to_storyboard(db, sb, created_rows, reset_ai_video=True)
 
         summary_note = (
-            f"已生成 {len(created_rows)}/{total} 张海报"
+            f"已生成 {len(created_rows)}/{total} 张品牌级设计海报"
             + (f"（含 {real_count} 张实拍精修锁同款）" if real_count else f"（{target_provider}/{target_model}）")
             + (f" · 已自动派发到 {dispatched['matched']} 个镜头" if dispatched["matched"] else "")
             + (" · 已融合视觉识图锚点" if anchor_info["usedVision"] else "")
@@ -318,6 +464,7 @@ def _run_poster_task(
             dispatched=dispatched,
             visualAnchor=visual_anchor,
             usedVision=anchor_info["usedVision"],
+            productInsights=product_insights,
             error="；".join(errors) if errors else "",
             note=summary_note,
             finishedAt=datetime.now().isoformat(),
@@ -345,13 +492,13 @@ def poster_capability(request: Request):
                 {"value": "1:1", "label": "1:1 方形主图（商品卡/种草图）"},
                 {"value": "16:9", "label": "16:9 横屏海报"},
             ],
-            "defaultCount": 5,
+            "defaultCount": 3,
             "visionEnabled": settings.vision_configured,
             "visionModel": settings.LLM_VISION_MODEL,
             "reason": "" if configured else image_gen.reason_unavailable(active_provider),
             "note": (
-                "默认使用智谱免费 CogView-3-Flash 生成 5 张差异化无文字商业海报，"
-                "再按分镜智能派发给各镜头，配合免费 CogVideoX 图生视频或极速运镜出片。"
+                "优先使用 Google Flow（Nano Banana 3 / 2.1）为商品生成 3 张差异化 3:4 商业宣传海报，"
+                "支持一键同步到微信小程序首页种草区与商品详情页。"
             ),
         },
         request,
@@ -387,12 +534,17 @@ def list_posters(
     product_id: str = "",
     storyboard_id: str = "",
     batch_id: str = "",
+    exclude_ecom: bool = False,
+    poster_only: bool = False,
     limit: int = 40,
     db: Session = Depends(get_db),
 ):
     q = db.query(PosterAsset)
     if batch_id:
         q = q.filter(PosterAsset.batch_id == batch_id)
+    elif exclude_ecom and storyboard_id:
+        # 视频工厂剧照池严格隔离：只取属于当前分镜的无字剧照，绝不混入外部海报工厂的带字商业海报
+        q = q.filter(PosterAsset.storyboard_id == storyboard_id)
     elif storyboard_id and product_id:
         q = q.filter(
             (PosterAsset.storyboard_id == storyboard_id) | (PosterAsset.product_id == product_id)
@@ -402,6 +554,16 @@ def list_posters(
     elif product_id:
         q = q.filter(PosterAsset.product_id == product_id)
 
+    if poster_only:
+        # 海报工厂只展示独立生成的商业商品海报（排除视频工厂内部剧照）
+        q = q.filter((PosterAsset.storyboard_id == "") | (PosterAsset.storyboard_id.is_(None)))
+
+    if exclude_ecom:
+        # 双重保险：过滤 Pillow 叠字海报与原生中文排版海报
+        q = q.filter(~PosterAsset.image_url.contains("poster-ecom-"))
+        q = q.filter(~PosterAsset.prompt.contains("精准中文排版"))
+        q = q.filter(~PosterAsset.prompt.contains("minimalist Chinese typography"))
+
     rows = (
         q.order_by(PosterAsset.created_at.desc(), PosterAsset.seq.asc())
         .limit(max(1, min(limit, 100)))
@@ -409,6 +571,136 @@ def list_posters(
     )
     ordered = sort_posters_by_batch_and_seq(rows)
     return ok([poster_to_dict(r) for r in ordered], request)
+
+
+@router.post("/clean-reference")
+async def generate_clean_reference_endpoint(
+    payload: PosterCleanRefIn,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """商品原图去字锁外观：一键洗掉 1688/拼多多促销文字并缓存无字高清参考图，供海报与视频共用。"""
+    sb = db.get(Storyboard, payload.storyboardId) if payload.storyboardId else None
+    effective_pid = payload.productId or (sb.product_id if sb else "")
+    product = db.get(Product, effective_pid) if effective_pid else None
+    if not product and not sb and not (payload.referenceImage or "").strip():
+        raise ApiError("请提供 productId、storyboardId 或 referenceImage", 40040, 400)
+
+    src_url = (
+        (payload.referenceImage or "").strip()
+        or (product.image if product and product.image else "")
+        or (sb.cover if sb and sb.cover else "")
+    )
+    src_path = render.resolve_image(src_url) if src_url else None
+    raw_bytes, mime = render.load_image_bytes(src_path) if src_path else (None, "image/jpeg")
+    if not raw_bytes:
+        raise ApiError("未找到可用的商品原图，请先上传商品图", 40042, 400)
+
+    title = (
+        (sb.product_title if sb and sb.product_title else "")
+        or (product.title if product else "")
+        or "电商商品"
+    )
+    ratio = payload.ratio if payload.ratio in image_gen.VALID_RATIOS else "9:16"
+    try:
+        res = await image_gen.generate_clean_reference(
+            raw_bytes,
+            product_title=title,
+            ratio=ratio,
+            provider=payload.provider.strip() or None,
+            model=payload.model.strip() or None,
+            reference_mime=mime,
+        )
+    except image_gen.ImageNotConfigured as exc:
+        raise ApiError(str(exc), 50005, 503) from exc
+    except image_gen.ImageGenError as exc:
+        raise ApiError(str(exc), 50006, 502) from exc
+
+    clean_url = res["url"]
+    if product:
+        try:
+            ex = json.loads(product.extra) if product.extra else {}
+            if not isinstance(ex, dict):
+                ex = {}
+        except json.JSONDecodeError:
+            ex = {}
+        ex["cleanRefImage"] = clean_url
+        product.extra = json.dumps(ex, ensure_ascii=False)
+    if sb:
+        sb.cover = clean_url
+    db.commit()
+
+    return ok(
+        {
+            "url": clean_url,
+            "filename": res.get("filename", ""),
+            "provider": res.get("provider", ""),
+            "model": res.get("model", ""),
+            "ratio": res.get("ratio", ratio),
+            "productId": effective_pid,
+            "storyboardId": sb.id if sb else "",
+        },
+        request,
+    )
+
+
+@router.post("/plan")
+async def plan_posters_preview(
+    payload: PosterPlanIn,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """零生图费用预策划：调用免费 Qwen4-Max 亲眼看商品图，输出可审阅/编辑的设计提示词草案。"""
+    product = db.get(Product, payload.productId) if payload.productId else None
+    if payload.productId and not product:
+        raise ApiError("商品不存在", 40430, 404)
+
+    title = (product.title if product else "") or "电商精选商品"
+    desc = (product.description if product else "") or ""
+    ref_image = (payload.referenceImage or "").strip() or (product.image if product and product.image else "")
+    facts = (
+        [{"text": f"售价 {product.price:g} 元"}, {"text": f"平台 {product.platform}"}]
+        if product
+        else []
+    )
+    ref_bytes: bytes | None = None
+    ref_mime = "image/jpeg"
+    if ref_image:
+        ref_bytes, ref_mime = render.load_image_bytes(render.resolve_image(ref_image))
+
+    anchor_info = await poster_planner.extract_visual_anchor(
+        product_title=title,
+        product_description=desc,
+        product_image=ref_image,
+        facts=facts,
+    )
+    count = max(1, min(int(payload.count or 3), 6))
+    ratio = payload.ratio if payload.ratio in image_gen.VALID_RATIOS else "3:4"
+    plan_meta = await poster_planner.plan_posters_with_meta(
+        product_title=title,
+        visual_anchor=anchor_info["anchorText"],
+        shots=None,
+        count=count,
+        ratio=ratio,
+        style=payload.style,
+        subject_lock=anchor_info.get("subjectLock") or title,
+        native_typography=bool(payload.ecommerceLayout),
+        reference_image_bytes=ref_bytes,
+        reference_mime=ref_mime,
+    )
+    return ok(
+        {
+            "productId": payload.productId,
+            "ratio": ratio,
+            "plannerModel": plan_meta.get("plannerModel", ""),
+            "storyTheme": plan_meta.get("storyTheme", ""),
+            "styleBible": plan_meta.get("styleBible", ""),
+            "subjectLock": plan_meta.get("subjectLock", ""),
+            "productInsights": plan_meta.get("productInsights") or [],
+            "drafts": plan_meta.get("posters") or [],
+        },
+        request,
+    )
 
 
 @router.post("/generate")
@@ -431,7 +723,8 @@ def generate_posters(
     if not image_gen.is_configured(target_provider):
         raise ApiError(image_gen.reason_unavailable(target_provider), 50005, 503)
 
-    count = max(1, min(int(payload.count or 5), 8))
+    custom_count = len([s for s in (payload.customSpecs or []) if isinstance(s, dict) and str(s.get("prompt") or "").strip()])
+    count = custom_count if custom_count > 0 else max(1, min(int(payload.count or 5), 8))
     ratio = payload.ratio if payload.ratio in image_gen.VALID_RATIOS else "9:16"
     task_id = f"pt-{uuid.uuid4().hex[:10]}"
     POSTER_TASKS[task_id] = {
@@ -446,7 +739,7 @@ def generate_posters(
         "batchId": "",
         "posters": [],
         "dispatched": {"matched": 0, "assignments": []},
-        "note": "任务已提交，准备生成免费海报…",
+        "note": "任务已提交，准备生成海报…",
         "error": "",
         "createdAt": datetime.now().isoformat(),
     }
@@ -463,6 +756,9 @@ def generate_posters(
         payload.style,
         payload.autoDispatch,
         payload.lockRealShots,
+        payload.ecommerceLayout,
+        payload.highlights,
+        payload.customSpecs,
     )
     return ok(
         {
@@ -527,11 +823,19 @@ async def regenerate_poster(
 
         ref_bytes: bytes | None = None
         ref_mime = "image/jpeg"
-        if target_provider in {"google", "siliconflow"}:
+        if target_provider in {"modelscope", "dashscope", "google", "siliconflow"}:
             ref_src = (payload.referenceImage or "").strip()
             if not ref_src and row.product_id:
                 prod = db.get(Product, row.product_id)
-                ref_src = prod.image if prod and prod.image else ""
+                if prod and prod.extra:
+                    try:
+                        ex = json.loads(prod.extra)
+                        if isinstance(ex, dict) and ex.get("cleanRefImage"):
+                            ref_src = str(ex["cleanRefImage"]).strip()
+                    except json.JSONDecodeError:
+                        pass
+                if not ref_src and prod and prod.image:
+                    ref_src = prod.image
             if ref_src:
                 ref_bytes, ref_mime = render.load_image_bytes(render.resolve_image(ref_src))
 
@@ -589,6 +893,82 @@ async def regenerate_poster(
         {
             "poster": poster_to_dict(row),
             "syncedShots": synced_shots,
+        },
+        request,
+    )
+
+
+@router.post("/{poster_id}/chat-edit")
+async def chat_edit_poster(
+    poster_id: str,
+    payload: PosterChatEditIn,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Nano Banana 式对话改图：直接以当前这张海报为底图，按用户一句大白话精准微调。"""
+    row = db.get(PosterAsset, poster_id)
+    if not row:
+        raise ApiError("海报不存在", 40442, 404)
+
+    instruction = (payload.instruction or "").strip()
+    if not instruction:
+        raise ApiError("请输入你希望怎么修改这张图", 40045, 400)
+
+    target_provider = image_gen.resolve_provider(
+        payload.provider.strip() or (row.provider if row.provider != "local_real" else "") or None,
+        payload.model.strip() or None,
+    )
+    if not image_gen.is_configured(target_provider):
+        raise ApiError(image_gen.reason_unavailable(target_provider), 50005, 503)
+
+    use_ratio = (payload.ratio or "").strip() or row.ratio or "3:4"
+    use_model = (payload.model or "").strip() or image_gen.default_model(target_provider)
+
+    # 默认直接基于当前这张海报做增量对话修改（像 Nano Banana 一样保留满意部分、只改要求改的地方）；
+    # 若显式要求重换大场景且指定 useOriginalProduct=True，则回退商品原图重绘。
+    ref_bytes: bytes | None = None
+    ref_mime = "image/jpeg"
+    if not payload.useOriginalProduct and row.image_url:
+        cur_path = render.resolve_image(row.image_url)
+        ref_bytes, ref_mime = render.load_image_bytes(cur_path)
+    if not ref_bytes and row.product_id:
+        prod = db.get(Product, row.product_id)
+        if prod and prod.image:
+            ref_bytes, ref_mime = render.load_image_bytes(render.resolve_image(prod.image))
+
+    edit_prompt = (
+        f"基于参考图中的这张海报进行精准修改（保留参考图中商品的真实外观、颜色、材质、轮廓比例以及未要求改动区域的构图与高级商业摄影质感）。"
+        f"请严格按以下用户修改指令执行：{instruction}。"
+        "精准中文排版规范：若涉及或保留中文文字，必须使用与背景形成高对比度的纯色扁平实心字体，笔画清晰锐利，严禁描边、外发光或立体艺术字，每个汉字完整准确无错漏，彻底去除任何原图残留促销角标与水印。"
+    )
+
+    try:
+        res = await image_gen.generate(
+            edit_prompt,
+            ratio=use_ratio,
+            provider=target_provider,
+            model=use_model,
+            reference_image_bytes=ref_bytes,
+            reference_mime=ref_mime,
+        )
+    except image_gen.ImageNotConfigured as exc:
+        raise ApiError(str(exc), 50005, 503) from exc
+    except image_gen.ImageGenError as exc:
+        raise ApiError(str(exc), 50006, 502) from exc
+
+    row.image_url = res["url"]
+    row.prompt = edit_prompt
+    row.ratio = res["ratio"]
+    row.provider = res["provider"]
+    row.model = res["model"]
+    db.commit()
+    db.refresh(row)
+
+    return ok(
+        {
+            "poster": poster_to_dict(row),
+            "instruction": instruction,
+            "message": "已按你的话完成对话改图",
         },
         request,
     )

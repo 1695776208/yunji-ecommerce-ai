@@ -4,11 +4,12 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi import APIRouter, File, Form, Query, Request, UploadFile
+from pydantic import BaseModel, Field
 
 from app.api.core import ApiError, ok
 from app.config import settings
-from app.services import video_gen
+from app.services import task_queue, video_gen
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["视频"])
@@ -33,15 +34,26 @@ def capability(request: Request):
             "supportsReferenceImage": video_gen.supports_reference_image(
                 active_provider, active_model
             ),
+            "supportsNativeAudio": video_gen.supports_native_audio(
+                active_provider, active_model
+            ),
             "endpoint": (
-                settings.gemini_base_url
-                if active_provider in {"google", "google_veo"}
-                else settings.video_base_url
+                settings.dashscope_base_url
+                if active_provider == "dashscope"
+                else (
+                    settings.gemini_base_url
+                    if active_provider in {"google", "google_veo"}
+                    else settings.video_base_url
+                )
             ),
             "size": (
-                settings.GEMINI_VIDEO_RESOLUTION
-                if active_provider in {"google", "google_veo"}
-                else settings.VIDEO_SIZE
+                settings.DASHSCOPE_VIDEO_RESOLUTION
+                if active_provider == "dashscope"
+                else (
+                    settings.GEMINI_VIDEO_RESOLUTION
+                    if active_provider in {"google", "google_veo"}
+                    else settings.VIDEO_SIZE
+                )
             ),
             "fps": settings.VIDEO_FPS,
             "quality": settings.VIDEO_QUALITY,
@@ -54,8 +66,8 @@ def capability(request: Request):
                 {"value": "none", "label": "无背景音乐"},
             ],
             "note": (
-                "默认推荐「智谱免费 CogView-3-Flash 5张海报 + 智谱免费 CogVideoX 图生视频」零费用全链路；"
-                "同时兼容 Google Gemini Omni / Veo 通道（绑定结算后可切换）"
+                "主推「Google Flow（Omni 1.2 / Veo 3.1）」生成 9:16 竖屏真人实测口播宣传片，"
+                "支持商品参考图高保真锁实物与一键同步微信小程序。"
             ),
         },
         request,
@@ -70,9 +82,10 @@ async def generate_shot(
     model: str = Form(""),
     aspect_ratio: str = Form("9:16"),
     duration: float = Form(5.0),
+    audio_mode: str = Form("tts"),
     image: UploadFile | None = File(None),
 ):
-    """单镜头独立试跑：支持选择 Google Gemini / Veo / 智谱，图生视频优先。"""
+    """单镜头独立试跑：支持选择通义万相 / 智谱，支持原生口播模式。"""
     target_provider = video_gen.resolve_provider(provider.strip() or None, model.strip() or None)
     if not video_gen.is_configured(target_provider):
         raise ApiError(video_gen.reason_unavailable(target_provider), code=40002, status=503)
@@ -90,6 +103,11 @@ async def generate_shot(
     if not prompt.strip() and not raw:
         raise ApiError("prompt 与 image 不能同时为空", code=40005)
 
+    use_model = model.strip() or video_gen.default_model(target_provider)
+    enable_audio = (
+        audio_mode.strip().lower() == "native"
+        and video_gen.supports_native_audio(target_provider, use_model)
+    )
     try:
         result = await video_gen.generate(
             prompt,
@@ -99,6 +117,7 @@ async def generate_shot(
             provider=(provider.strip() or None),
             aspect_ratio=aspect_ratio,
             duration=duration,
+            enable_audio=enable_audio,
         )
     except video_gen.VideoNotConfigured as exc:
         raise ApiError(str(exc), code=40002, status=503) from exc
@@ -119,3 +138,59 @@ async def generate_shot(
         },
         request,
     )
+
+
+class AsyncVideoJobIn(BaseModel):
+    productId: str = ""
+    storyboardId: str = ""
+    prompt: str = ""
+    idempotencyKey: str = ""
+    metadata: dict = Field(default_factory=dict)
+
+
+@router.post("/videos/jobs")
+def submit_async_video_job(payload: AsyncVideoJobIn, request: Request):
+    """幂等异步视频任务投递接口（带 Idempotency-Key 防连点重复扣费 + 状态机追踪）。"""
+    idem_key = (
+        request.headers.get("Idempotency-Key")
+        or payload.idempotencyKey
+        or f"vid-{payload.storyboardId or payload.productId or 'adhoc'}"
+    ).strip()
+    trace_id = getattr(request.state, "trace_id", "") or getattr(request.state, "request_id", "")
+
+    def _worker(job_payload: dict) -> dict:
+        return {
+            "accepted": True,
+            "productId": job_payload.get("productId", ""),
+            "storyboardId": job_payload.get("storyboardId", ""),
+            "renderer": "model" if video_gen.is_configured() else "ffmpeg-synthetic",
+        }
+
+    job, dedup = task_queue.task_queue.submit(
+        job_type="video_render",
+        idempotency_key=idem_key,
+        payload=payload.model_dump(),
+        worker_fn=_worker,
+        max_attempts=2,
+        trace_id=trace_id,
+    )
+    return ok({"job": job, "deduplicated": dedup}, request)
+
+
+@router.get("/videos/jobs")
+def list_async_video_jobs(request: Request, limit: int = Query(default=20, ge=1, le=100)):
+    return ok(
+        {
+            "backend": task_queue.task_queue.backend(),
+            "items": task_queue.task_queue.list_recent(limit=limit),
+        },
+        request,
+    )
+
+
+@router.get("/videos/jobs/{job_id}")
+def get_async_video_job(job_id: str, request: Request):
+    job = task_queue.task_queue.get(job_id)
+    if not job:
+        raise ApiError("异步任务不存在", 40460, 404)
+    return ok(job, request)

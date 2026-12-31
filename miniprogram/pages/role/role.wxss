@@ -2,11 +2,15 @@
   min-height: 100vh;
   padding: 52rpx 32rpx 64rpx;
   box-sizing: border-box;
-  background: linear-gradient(180deg, #f3f0e9 0%, #f6f5f2 40%, #f6f5f2 100%);
+  background:
+    radial-gradient(circle at 15% 6%, rgba(243, 216, 168, 0.34) 0%, rgba(245, 243, 238, 0) 44%),
+    radial-gradient(circle at 88% 24%, rgba(194, 149, 78, 0.16) 0%, rgba(245, 243, 238, 0) 40%),
+    linear-gradient(180deg, #f2efe7 0%, #f5f3ee 48%, #f5f3ee 100%);
 }
 
 .hero {
   padding: 16rpx 8rpx 44rpx;
+  animation: mpFadeUp 0.45s var(--ease-spring) both;
 }
 
 .hero-eyebrow {
@@ -61,25 +65,45 @@
 }
 
 .role-card {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 24rpx;
   padding: 36rpx 30rpx;
   margin-bottom: 26rpx;
   background: var(--card);
-  border: 1rpx solid rgba(20, 23, 31, 0.06);
-  border-radius: 28rpx;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1rpx solid var(--glass-border);
+  border-radius: 30rpx;
   box-shadow: var(--shadow);
+  transition: transform 0.24s var(--ease-spring), box-shadow 0.24s ease;
+  animation: mpFadeUp 0.52s var(--ease-spring) both;
 }
 
 .role-hover {
-  opacity: 0.92;
+  transform: scale(0.972);
+  opacity: 0.94;
 }
 
 .role-card.customer {
-  background: linear-gradient(145deg, #171b26 0%, #262c3d 100%);
-  border: 1rpx solid rgba(212, 175, 114, 0.32);
+  background: linear-gradient(145deg, #161a25 0%, #262e42 100%);
+  border: 1rpx solid rgba(243, 216, 168, 0.34);
   color: #ffffff;
+  box-shadow: 0 22rpx 48rpx -12rpx rgba(20, 23, 31, 0.34);
+}
+
+.role-card.customer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 38%;
+  height: 100%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(243, 216, 168, 0.16), rgba(255, 255, 255, 0));
+  animation: mpSheen 5.2s ease-in-out infinite;
+  pointer-events: none;
 }
 
 .role-card.customer .role-name {

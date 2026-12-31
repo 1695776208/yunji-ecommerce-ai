@@ -60,15 +60,49 @@ CUSTOMER_VOICE = (
 # 寒暄 / 身份介绍类：直接秒回能力说明，不强行塞库存预警事实
 ABOUT_WORDS = (
     "介绍一下你自己", "介绍一下你", "你是谁", "你谁", "你是哪位", "你是啥", "你叫什么",
-    "你能做什么", "你能干嘛", "有什么功能", "怎么用", "你会什么",
+    "你能做什么", "你能干什么", "能干什么", "你能干嘛", "能干啥", "干什么用", "可以干什么",
+    "能帮我做什么", "能帮我干什么", "你可以做什么", "有什么功能", "有什么用", "怎么用", "你会什么",
     "你好", "您好", "嗨", "在吗",
 )
 
 ABOUT_FILLERS = ("请问", "一下", "啊", "呀", "呢", "吧", "哦", "哈", "吗", "嘛", "么", "啦", "喂")
 
+MULTI_HOP_HINTS = ("顺便", "另外", "分别", "同时", "以及", "还有就是", "并且", "顺带", "一并")
+
 
 def _compact(text: str) -> str:
     return re.sub(r"[\s,，。！!？?~～.、…:：;；]+", "", text or "")
+
+
+def detect_all(question: str) -> list[str]:
+    """返回问句同时命中的全部运营意图，供多跳/多问路由判定。"""
+    q = (question or "").strip()
+    if not q:
+        return []
+    hits: list[str] = []
+    for kind, words in OPS_RULES:
+        if any(w in q for w in words):
+            hits.append(kind)
+    if any(w in q for w in ("审", "合规", "违禁", "广告法", "极限词", "文案检查")):
+        hits.append("audit")
+    return hits
+
+
+def is_multi_hop(question: str, matched_product_count: int = 0) -> bool:
+    """判断是否为多意图 / 多商品 / 多子句复合问询，交由 ReAct 多工具 Agent 统筹拆解。"""
+    q = (question or "").strip()
+    if not q:
+        return False
+    intents = detect_all(q)
+    if len(intents) >= 2:
+        return True
+    if matched_product_count >= 2:
+        return True
+    if q.count("？") + q.count("?") >= 2:
+        return True
+    if any(h in q for h in MULTI_HOP_HINTS) and (len(intents) >= 1 or matched_product_count >= 1):
+        return True
+    return False
 
 
 def detect(question: str) -> str:
@@ -95,8 +129,16 @@ def detect(question: str) -> str:
 
 
 def match_product(question: str, products: list[tuple[str, str]]) -> tuple[str, str] | None:
-    """在问句里找商品：复用客服的最长公共子串匹配，口径只有一套。"""
+    """在问句里找商品：复用客服的最长公共子串 + 同义词匹配，口径只有一套。"""
     return customer_intent.match_product(question, products)
+
+
+def match_products_multi(
+    question: str,
+    products: list[tuple[str, str]],
+    limit: int = 3,
+) -> list[tuple[str, str]]:
+    return customer_intent.match_products_multi(question, products, limit=limit)
 
 
 def wants_detail(question: str) -> bool:

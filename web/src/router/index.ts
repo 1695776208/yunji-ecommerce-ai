@@ -17,7 +17,7 @@ const routes: RouteRecordRaw[] = [
         path: 'content',
         name: 'ContentFactory',
         component: () => import('@/views/ContentFactory.vue'),
-        meta: { title: 'AI 内容工厂', icon: 'MagicStick' },
+        meta: { title: 'AI 海报工厂', icon: 'MagicStick' },
       },
       {
         path: 'service',
@@ -59,7 +59,7 @@ const routes: RouteRecordRaw[] = [
         path: 'storyboard/:id?',
         name: 'StoryboardEditor',
         component: () => import('@/views/StoryboardEditor.vue'),
-        meta: { title: '分镜编辑器', icon: 'VideoCamera', hidden: true },
+        meta: { title: 'AI 视频工厂', icon: 'VideoCamera' },
       },
     ],
   },

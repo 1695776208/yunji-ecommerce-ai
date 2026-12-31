@@ -1,9 +1,25 @@
 .hero {
-  padding: 40rpx 32rpx 88rpx;
-  background: linear-gradient(145deg, #141720 0%, #23293a 62%, #313543 100%);
+  position: relative;
+  overflow: hidden;
+  padding: 40rpx 32rpx 92rpx;
+  background:
+    radial-gradient(circle at 86% 18%, rgba(243, 216, 168, 0.22) 0%, rgba(20, 23, 32, 0) 46%),
+    linear-gradient(145deg, #141720 0%, #232a3c 62%, #303647 100%);
   color: #ffffff;
-  border-bottom-left-radius: 36rpx;
-  border-bottom-right-radius: 36rpx;
+  border-bottom-left-radius: 40rpx;
+  border-bottom-right-radius: 40rpx;
+}
+
+.hero::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 34%;
+  height: 100%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(243, 216, 168, 0.12), rgba(255, 255, 255, 0));
+  animation: mpSheen 6.5s ease-in-out infinite;
+  pointer-events: none;
 }
 
 .member-badge {
@@ -97,7 +113,8 @@
 }
 
 .order-card {
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow), inset 0 1rpx 0 rgba(255, 255, 255, 0.9);
+  animation: mpFadeUp 0.44s var(--ease-spring) both;
 }
 
 .card-title {
@@ -141,4 +158,5 @@
   margin-top: 24rpx;
   padding: 0;
   overflow: hidden;
+  animation: mpFadeUp 0.52s var(--ease-spring) 0.06s both;
 }

@@ -660,17 +660,36 @@ def _history(db: Session, conversation_id: str, limit: int = 6) -> list[dict]:
     ]
 
 
-def _pick_product(db: Session, payload: ChatSendIn, question: str) -> Product | None:
-    """定位商品：显式 productId → 问句匹配 → 会话上一轮聊过的商品。"""
-    product = db.get(Product, payload.productId) if payload.productId else None
-    if product is not None:
-        return product
-
-    rows = db.query(Product.id, Product.title).filter(Product.status == "在售").all()
-    matched = intent.match_product(question, [(r[0], r[1]) for r in rows])
+def _pick_products(db: Session, payload: ChatSendIn, question: str) -> list[Product]:
+    """定位商品（支持多商品问句）：问句显式提到的商品优先于页面带入的 productId，避免问椅子却回保温杯。"""
+    rows = (
+        db.query(Product.id, Product.title)
+        .filter(Product.status == "在售")
+        .order_by((Product.stock > 0).desc(), Product.sales.desc())
+        .all()
+    )
+    pairs = [(r[0], r[1]) for r in rows]
+    matched = intent.match_products_multi(question, pairs, limit=3)
     if matched:
-        return db.get(Product, matched[0])
-    return None
+        found: list[Product] = []
+        for pid, _ in matched:
+            p = db.get(Product, pid)
+            if p is not None:
+                found.append(p)
+        if found:
+            return found
+
+    # 问句里没出现其他商品名，才沿用入口页绑定的 productId（如「这款有现货吗」「能装咖啡吗」）
+    if payload.productId:
+        p = db.get(Product, payload.productId)
+        if p is not None:
+            return [p]
+    return []
+
+
+def _pick_product(db: Session, payload: ChatSendIn, question: str) -> Product | None:
+    items = _pick_products(db, payload, question)
+    return items[0] if items else None
 
 
 def _find_order(db: Session, payload: ChatSendIn, question: str) -> Order | None:
@@ -925,7 +944,10 @@ async def send_message(payload: ChatSendIn, request: Request, db: Session = Depe
                 request,
             )
 
-    product = _pick_product(db, payload, question)
+    picked_products = _pick_products(db, payload, question)
+    product = picked_products[0] if picked_products else None
+    extra_products = picked_products[1:] if len(picked_products) > 1 else []
+    all_intents = intent.detect_all(question)
     # 订单定位只按本人归属查：顾客给了单号就认单号，没给就取最近一单，并把这单渲染成卡片
     order: Order | None = None
     order_by = "none"
@@ -933,7 +955,7 @@ async def send_message(payload: ChatSendIn, request: Request, db: Session = Depe
     # 顾客说「改地址」时，即使意图被判成别的，也要把这单定位出来推地址卡
     wants_addr = order_card.wants_address_change(question)
     wants_cancel = order_card.wants_cancel(question)
-    if kind in ("logistics", "aftersale") or wants_addr or wants_cancel:
+    if kind in ("logistics", "aftersale") or any(i in ("logistics", "aftersale") for i in all_intents) or wants_addr or wants_cancel:
         order, order_by, my_order_list = order_card.resolve(
             db, payload.clientId or conversation.client_id or "", question, payload.orderId or ""
         )
@@ -981,6 +1003,8 @@ async def send_message(payload: ChatSendIn, request: Request, db: Session = Depe
         runtime=CustomerRuntime(
             db=db,
             product=product,
+            extra_products=extra_products,
+            all_intents=all_intents,
             order=order,
             my_order_list=my_order_list,
             system_prompt=SYSTEM_PROMPT,

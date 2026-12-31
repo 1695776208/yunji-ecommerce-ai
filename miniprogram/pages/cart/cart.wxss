@@ -9,9 +9,13 @@
   gap: 16rpx;
   padding: 24rpx 20rpx;
   background: var(--card);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1rpx solid var(--glass-border);
   border-radius: var(--radius);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-sm), inset 0 1rpx 0 rgba(255, 255, 255, 0.85);
   margin-bottom: 20rpx;
+  animation: mpFadeUp 0.4s var(--ease-spring) both;
 }
 
 .check {
@@ -26,12 +30,15 @@
   font-size: 26rpx;
   font-weight: 700;
   flex-shrink: 0;
+  transition: transform 0.22s var(--ease-spring), background 0.2s ease, border-color 0.2s ease;
 }
 
 .check-on {
   background: var(--brand);
   border-color: var(--brand);
   color: #f5dfb8;
+  transform: scale(1.06);
+  box-shadow: 0 6rpx 14rpx -4rpx rgba(22, 25, 34, 0.32);
 }
 
 .check-off {
@@ -97,16 +104,21 @@
   display: flex;
   align-items: center;
   gap: 8rpx;
+  padding: 4rpx;
+  background: rgba(242, 240, 234, 0.9);
+  border-radius: 999rpx;
 }
 
 .step {
-  width: 52rpx;
-  height: 52rpx;
-  border-radius: 10rpx;
-  background: #f2f3f7;
+  width: 50rpx;
+  height: 50rpx;
+  border-radius: 50%;
+  background: #ffffff;
   font-size: 30rpx;
-  line-height: 52rpx;
+  line-height: 50rpx;
   text-align: center;
+  box-shadow: 0 2rpx 8rpx rgba(20, 23, 31, 0.06);
+  transition: transform 0.18s var(--ease-spring);
 }
 
 .step-num {

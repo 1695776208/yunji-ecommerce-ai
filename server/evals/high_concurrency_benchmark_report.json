@@ -1,0 +1,50 @@
+{
+  "generated_at": "2026-12-31T21:36:01.222310",
+  "optimistic_claim_100c": {
+    "concurrency": 100,
+    "winners_count": 1,
+    "conflicts_count": 99,
+    "zero_oversell_verified": true,
+    "p50_ms": 755.84,
+    "p95_ms": 3167.41,
+    "wall_ms": 3610.86
+  },
+  "idempotent_queue_100c": {
+    "concurrency": 100,
+    "unique_job_ids": 1,
+    "actual_worker_executions": 1,
+    "deduplicated_hits": 99,
+    "idempotency_verified": true,
+    "p50_ms": 0.001,
+    "p95_ms": 0.003
+  },
+  "bandwidth_5m_local_vs_oss": {
+    "bandwidth_limit": "5 Mbps (640 KB/s)",
+    "concurrent_media_users": 5,
+    "concurrent_api_users": 15,
+    "local_disk_serving": {
+      "api_p50_ms": 13162.75,
+      "api_p95_ms": 13205.44,
+      "api_max_ms": 13205.44
+    },
+    "oss_offloaded": {
+      "api_p50_ms": 53.42,
+      "api_p95_ms": 95.88,
+      "api_max_ms": 95.88
+    },
+    "p95_reduction_x": 137.7
+  },
+  "orders_100k_index_cursor": {
+    "rows": 100000,
+    "status_top20_before_ms": 17.175,
+    "status_top20_after_ms": 0.027,
+    "status_speedup_x": 636.1,
+    "status_plan": "SEARCH orders USING INDEX idx_orders_status_created_id (status=?)",
+    "page_4001_no_index_offset_ms": 131.24,
+    "page_4001_indexed_offset_ms": 4.556,
+    "page_4001_keyset_cursor_ms": 0.029,
+    "cursor_vs_offset_speedup_x": 157.1,
+    "cursor_plan": "SEARCH orders USING INDEX idx_orders_created_id ((created_at,id)<(?,?))",
+    "exact_row_match": true
+  }
+}

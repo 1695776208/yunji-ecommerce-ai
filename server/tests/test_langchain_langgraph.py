@@ -558,7 +558,10 @@ class TestAgentMonitorAPI(unittest.TestCase):
         self.assertEqual(data["modelGateway"]["engine"], "langchain")
         self.assertEqual(len(data["capabilities"]["opsTools"]), 5)
         self.assertEqual(data["orchestration"]["customerGraph"]["name"], "CustomerServiceGraph")
-        self.assertEqual(data["orchestration"]["approvalGraph"]["checkpointer"], "MemorySaver")
+        self.assertIn(
+            data["orchestration"]["approvalGraph"]["checkpointer"],
+            {"SqliteSaver", "MemorySaver", "PostgresSaver"},
+        )
 
         # 2) 运营工具列表
         r_tools = self.client.get("/api/ops/agent/tools")

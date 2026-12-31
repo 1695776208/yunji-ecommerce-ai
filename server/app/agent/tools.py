@@ -126,12 +126,21 @@ def _find_product_by_keyword(db: Session, keyword: str) -> Product | None:
     direct = db.get(Product, kw)
     if direct is not None:
         return direct
-    rows = db.query(Product.id, Product.title).all()
-    matched = ops_intent.match_product(kw, [(r[0], r[1]) for r in rows])
+    # 优先匹配「在售且有库存、销量高」的旗舰商品，避免下架 0 库存旧品抢匹配
+    rows = (
+        db.query(Product.id, Product.title)
+        .order_by(
+            (Product.status == "在售").desc(),
+            (Product.stock > 0).desc(),
+            Product.sales.desc(),
+        )
+        .all()
+    )
+    pairs = [(r[0], r[1]) for r in rows]
+    matched = ops_intent.match_product(kw, pairs)
     if matched:
         return db.get(Product, matched[0])
-    # 子串保底匹配
-    for pid, title in rows:
+    for pid, title in pairs:
         if kw in (title or ""):
             return db.get(Product, pid)
     return None

@@ -30,7 +30,7 @@ function request(path, options) {
       method: opt.method || 'GET',
       data: data || undefined,
       header: Object.assign({ 'content-type': 'application/json' }, opt.header || {}),
-      timeout: opt.timeout || 20000,
+      timeout: opt.timeout || 45000,
       success: function (res) {
         const body = res.data
         if (res.statusCode >= 200 && res.statusCode < 300 && body && body.code === 0) {

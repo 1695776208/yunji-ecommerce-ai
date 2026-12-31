@@ -386,18 +386,55 @@ async def ops_ask(payload: OpsAskIn, request: Request, db: Session = Depends(get
     row: dict | None = None
     cards: list[dict] = []
 
-    if payload.productId:
+    # 先按「在售 + 有库存 + 高销量」排序从问句提取显式商品，避免下拉框残留或下架旧品劫持问句
+    prod_rows = (
+        db.query(Product.id, Product.title)
+        .order_by(
+            (Product.status == "在售").desc(),
+            (Product.stock > 0).desc(),
+            Product.sales.desc(),
+        )
+        .all()
+    )
+    prod_pairs = [(r[0], r[1]) for r in prod_rows]
+    matched_products = ops_intent.match_products_multi(question, prod_pairs, limit=3)
+
+    # 多跳 / 多意图 / 多商品复合问题：自动升级到 LangGraph ReAct 多工具 Agent 统筹拆解
+    if ops_intent.is_multi_hop(question, len(matched_products)):
+        agent_res = await run_ops_agent(
+            db,
+            question,
+            product_id=matched_products[0][0] if matched_products else (payload.productId or ""),
+            max_steps=6,
+        )
+        src = str(agent_res.get("source") or "ops_agent_fallback")
+        return ok(
+            {
+                "answer": agent_res["answer"],
+                "kind": "multi_hop",
+                "source": src,
+                "sourceLabel": SOURCE_LABEL.get(src, src),
+                "generated": bool(agent_res.get("generated")),
+                "cards": agent_res.get("cards") or [],
+                "toolsUsed": agent_res.get("toolsUsed") or [],
+                "stepsCount": agent_res.get("stepsCount") or 0,
+                "productId": matched_products[0][0] if matched_products else (payload.productId or ""),
+                "facts": "\n\n".join(agent_res.get("facts") or []),
+                "askedAt": datetime.now().strftime("%H:%M"),
+            },
+            request,
+        )
+
+    # 问句里明确提到商品优先于下拉框选中的商品
+    if matched_products:
+        product = db.get(Product, matched_products[0][0])
+    elif payload.productId:
         product = db.get(Product, payload.productId)
 
     if kind in ("product", "stock"):
         if product is None:
-            rows = db.query(Product.id, Product.title).all()
-            matched = ops_intent.match_product(question, [(r[0], r[1]) for r in rows])
-            if matched:
-                product = db.get(Product, matched[0])
-        if product is None:
-            # 没点名商品却问库存：直接给全店库存排行，别反问「你要哪件」
-            kind = "alerts"
+            # 没点名商品却问库存：直接给全店库存排行；若是在闲聊/未识别出商品，返回全店概览而非强推无关单品
+            kind = "alerts" if kind == "stock" else "overview"
         else:
             row = next((r for r in _inv_rows(db) if r["id"] == product.id), None)
             facts = _product_facts(product, row)

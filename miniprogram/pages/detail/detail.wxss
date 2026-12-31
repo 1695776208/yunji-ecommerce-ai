@@ -1,14 +1,68 @@
-/* ---------- 画廊级主图 ---------- */
+/* ---------- 画廊级主图 / Flow 9:16 口播舞台 ---------- */
 .hero {
   position: relative;
   width: 100%;
-  height: 700rpx;
-  background: #eeece6;
+  height: 820rpx;
+  background: #101420;
 }
 
-.hero-img {
+.hero-img,
+.hero-swiper,
+.hero-video {
   width: 100%;
-  height: 700rpx;
+  height: 820rpx;
+}
+
+.hero-video {
+  background: #0a0d16;
+}
+
+.hero-counter {
+  position: absolute;
+  right: 28rpx;
+  top: 26rpx;
+  z-index: 3;
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  background: rgba(16, 20, 32, 0.56);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1rpx solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-size: 21rpx;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-tabs {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 72rpx;
+  z-index: 3;
+  display: inline-flex;
+  padding: 6rpx;
+  border-radius: 999rpx;
+  background: rgba(16, 20, 32, 0.62);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1rpx solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 12rpx 28rpx rgba(0, 0, 0, 0.28);
+}
+
+.hero-tab {
+  padding: 9rpx 24rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.8);
+  transition: background 0.24s var(--ease-spring), color 0.24s ease, transform 0.2s var(--ease-spring);
+}
+
+.hero-tab.active {
+  background: rgba(255, 255, 255, 0.96);
+  color: #161922;
+  font-weight: 700;
+  box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.14);
 }
 
 .hero-empty {
@@ -44,9 +98,10 @@
   margin-top: -52rpx;
   position: relative;
   z-index: 2;
-  border-radius: 32rpx;
+  border-radius: 34rpx;
   padding: 34rpx 30rpx 30rpx;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow), inset 0 1rpx 0 rgba(255, 255, 255, 0.9);
+  animation: mpFadeUp 0.45s var(--ease-spring) both;
 }
 
 .price.big {
@@ -226,6 +281,11 @@
   align-items: center;
   width: 78rpx;
   flex-shrink: 0;
+  transition: transform 0.2s var(--ease-spring);
+}
+
+.fav-pop .foot-emoji {
+  animation: mpPop 0.36s var(--ease-spring);
 }
 
 .foot-emoji {
@@ -257,6 +317,6 @@
 
 .sk-hero {
   width: 100%;
-  height: 700rpx;
+  height: 820rpx;
   border-radius: 0;
 }

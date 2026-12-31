@@ -26,6 +26,33 @@ _EVENTS: deque[dict[str, Any]] = deque(maxlen=_MAX_EVENTS)
 _PERSIST_PATH: Path = settings.DATA_DIR / "traces" / "llm_traces.jsonl"
 
 
+def _load_persisted_traces() -> None:
+    """进程启动时从持久化 JSONL 恢复近期真实调用轨迹，避免重启后观测看板空白。"""
+    if not _PERSIST_PATH.exists():
+        return
+    try:
+        lines = _PERSIST_PATH.read_text(encoding="utf-8", errors="ignore").splitlines()
+        loaded: list[dict[str, Any]] = []
+        for raw in lines[-_MAX_EVENTS:]:
+            raw = raw.strip()
+            if not raw:
+                continue
+            try:
+                obj = json.loads(raw)
+                if isinstance(obj, dict) and obj.get("traceId"):
+                    loaded.append(obj)
+            except json.JSONDecodeError:
+                continue
+        with _LOCK:
+            _EVENTS.clear()
+            _EVENTS.extend(loaded[-_MAX_EVENTS:])
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("trace load skipped: %s", exc)
+
+
+_load_persisted_traces()
+
+
 def _percentile(values: list[float], pct: float) -> float:
     if not values:
         return 0.0
@@ -151,6 +178,11 @@ def summary_metrics(scene: str = "") -> dict[str, Any]:
 
 
 def clear_traces() -> None:
-    """清空内存追踪缓冲（供单测与演示重置使用）。"""
+    """清空内存与本地持久化的追踪缓冲（供单测与演示重置使用）。"""
     with _LOCK:
         _EVENTS.clear()
+    try:
+        if _PERSIST_PATH.exists():
+            _PERSIST_PATH.unlink()
+    except OSError:
+        pass

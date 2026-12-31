@@ -210,14 +210,14 @@ def search(
     向量库不可用时同样返回空列表，但 `vectorstore.last_error` 会被置上原文——
     调用方必须先看它，再决定说「没找到」还是「知识库连不上」。
     """
-    vector = embedding.encode_one(query)
     try:
+        vector = embedding.encode_one(query)
         hits = vectorstore.search(
             vector, top_k=max(top_k * 4, 12), platform=platform, fmt=fmt
         )
         # 成功即清标记：不能依赖下层顺手清掉，否则旧错误会一直挂成「不可用」
         vectorstore.last_error = ""
-    except Exception as exc:  # noqa: BLE001  Milvus 是外部依赖，不能让它把接口打成 500
+    except Exception as exc:  # noqa: BLE001  Embedding / Milvus 均为外部依赖，余额不足或超时绝不能把接口打成 500
         vectorstore.last_error = str(exc)[:200]
         logger.warning("向量检索不可用（已降级为空结果）：%s", exc)
         vectorstore.reset()

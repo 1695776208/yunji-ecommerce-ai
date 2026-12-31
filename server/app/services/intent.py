@@ -52,9 +52,45 @@ KNOWLEDGE_HINTS = (
 SOCIAL_WORDS = (
     "你好", "您好", "在吗", "在么", "在不在", "有人吗", "哈喽", "hello", "hi",
     "早上好", "中午好", "下午好", "晚上好", "谢谢", "多谢", "感谢", "辛苦",
-    "好的", "好滴", "嗯嗯", "拜拜", "再见", "你是谁", "你谁", "你是哪位", "你能做什么", "你能干什么",
-    "怎么用", "介绍一下你", "人工", "转人工",
+    "好的", "好滴", "嗯嗯", "拜拜", "再见", "你是谁", "你谁", "你是哪位",
+    "你能做什么", "你能干什么", "能干什么", "你能干嘛", "能干啥", "可以干什么",
+    "能帮我做什么", "能帮我干什么", "有什么功能", "怎么用", "介绍一下你", "人工", "转人工",
 )
+
+# 常见口语词 → 商品标题词干映射（解决「椅子」匹配「便携折叠露营椅 户外轻量座椅」等口语问法）
+PRODUCT_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "露营椅": ("露营椅", "折叠椅", "座椅", "椅"),
+    "折叠椅": ("折叠椅", "露营椅", "座椅"),
+    "椅子": ("露营椅", "座椅", "椅"),
+    "座椅": ("座椅", "露营椅"),
+    "凳子": ("露营椅", "座椅", "椅"),
+    "保温杯": ("不锈钢保温杯", "保温杯"),
+    "水杯": ("不锈钢保温杯", "保温杯", "水杯"),
+    "杯子": ("不锈钢保温杯", "保温杯", "水杯"),
+    "午睡枕": ("午睡枕", "睡枕"),
+    "趴睡枕": ("午睡枕", "睡枕"),
+    "乳胶枕": ("乳胶枕",),
+    "枕头": ("午睡枕", "乳胶枕", "枕头", "枕"),
+    "双肩包": ("双肩通勤包", "双肩包", "通勤包"),
+    "通勤包": ("双肩通勤包", "通勤包", "双肩包"),
+    "背包": ("双肩通勤包", "双肩包", "通勤包"),
+    "书包": ("双肩通勤包", "双肩包", "通勤包"),
+    "包包": ("双肩通勤包", "通勤包", "双肩包"),
+    "袖套": ("防晒袖套", "袖套"),
+    "防晒袖": ("防晒袖套", "袖套"),
+    "切菜神器": ("切菜神器", "切菜"),
+    "切菜": ("切菜神器", "切菜"),
+    "饮水机": ("宠物自动饮水机", "饮水机"),
+    "餐具": ("硅胶餐具", "餐具"),
+    "棉服": ("棉服", "棉衣", "棉袄"),
+    "棉袄": ("棉服", "棉衣", "棉袄"),
+    "棉衣": ("棉衣", "棉服", "棉袄"),
+    "保暖内衣": ("保暖套装", "保暖内衣", "热皮"),
+    "手套": ("手套",),
+    "袜子": ("袜子", "中筒袜"),
+    "床单": ("床单", "被单", "牛奶绒"),
+    "拖鞋": ("棉拖鞋", "拖鞋"),
+}
 
 # 找商品时要从问句里剥掉的噪声词：不剥会把「还有货吗」的二元组算进分母，
 # 导致「露营椅还有货吗」这种最典型的问法反而匹配不上商品。
@@ -138,36 +174,97 @@ def _clean_title(title: str) -> str:
     return re.sub(r"\d+(ml|g|kg|cm|l)?", "", cleaned, flags=re.I)
 
 
-def rank_products(question: str, products: list[tuple[str, str]], limit: int = 3) -> list[tuple[str, str, float]]:
-    """给候选商品打分，返回 [(id, title, score)]，按分数降序。
+def detect_all(question: str) -> list[str]:
+    """检测问句中同时命中的全部领域意图（支持一问多答 / 多跳问询）。"""
+    q = (question or "").strip()
+    if not q:
+        return []
+    hits: list[str] = []
+    for intent_name, words in INTENT_RULES:
+        if any(w in q for w in words):
+            hits.append(intent_name)
+    if any(h in q for h in KNOWLEDGE_HINTS) and "knowledge" not in hits:
+        hits.append("knowledge")
+    return hits
 
-    判据：问句内容部分与商品名的最长公共子串长度。
-      - 内容长度 ≥3 时要求命中 ≥3 个字，否则可能出现「这个」之类 2 字巧合误匹配
-      - 分数 = 命中占比 × 100 + 命中长度，占比高的排前面
+
+def rank_products(question: str, products: list[tuple[str, str]], limit: int = 3) -> list[tuple[str, str, float]]:
+    """给候选商品打分，返回 [(id, title, score)]，按分数降序（同分保留输入顺序）。
+
+    判据：
+    1) 问句内容部分与商品名的最长公共子串（LCS）；
+    2) 口语同义词/词干命中（如「椅子」→「便携折叠露营椅 户外轻量座椅」、「背包」→「大容量双肩通勤包」）。
     """
+    raw_q = re.sub(r"[^\w\u4e00-\u9fff]", "", question or "")
     content = _content_of(question or "")
-    if len(content) < 2:
+
+    # 提取问句里命中的口语同义词（按词长降序优先具体词）
+    syn_stems: list[tuple[str, tuple[str, ...]]] = []
+    for key in sorted(PRODUCT_SYNONYMS.keys(), key=len, reverse=True):
+        if key in raw_q or key in content:
+            syn_stems.append((key, PRODUCT_SYNONYMS[key]))
+
+    if len(content) < 2 and not syn_stems:
         return []
     need = 3 if len(content) >= 3 else 2
 
-    scored: list[tuple[str, str, float]] = []
-    for pid, title in products:
+    scored: list[tuple[str, str, float, int]] = []
+    for idx, (pid, title) in enumerate(products):
         cleaned = _clean_title(title)
         if not cleaned:
             continue
-        hit = _lcs_len(content, cleaned)
-        if hit < need:
-            continue
-        scored.append((pid, title, round(hit / len(content) * 100 + hit, 2)))
+        score = 0.0
+        if len(content) >= 2:
+            hit = _lcs_len(content, cleaned)
+            if hit >= need:
+                score = max(score, round(hit / len(content) * 100 + hit, 2))
+        for key, stems in syn_stems:
+            for stem in stems:
+                if stem in cleaned:
+                    syn_score = 92.0 + len(stem) * 3.0 + len(key) * 1.5
+                    score = max(score, syn_score)
+                    break
+        if score > 0:
+            scored.append((pid, title, round(score, 2), idx))
 
-    scored.sort(key=lambda x: -x[2])
-    return scored[:limit]
+    scored.sort(key=lambda x: (-x[2], x[3]))
+    return [(pid, title, sc) for pid, title, sc, _ in scored[:limit]]
 
 
 def match_product(question: str, products: list[tuple[str, str]]) -> tuple[str, str] | None:
     """在问题里找商品，返回命中的 (id, title)。"""
     ranked = rank_products(question, products, limit=1)
     return (ranked[0][0], ranked[0][1]) if ranked else None
+
+
+def match_products_multi(
+    question: str,
+    products: list[tuple[str, str]],
+    limit: int = 3,
+) -> list[tuple[str, str]]:
+    """支持多商品/多跳问句（如「保温杯和椅子分别还有多少货」），返回全部显式提及的去重商品。"""
+    q = (question or "").strip()
+    if not q:
+        return []
+    clauses = [
+        c.strip()
+        for c in re.split(r"[，,。！？?!；;、\n]|以及|还有|顺便|另外|加上|和|跟|与", q)
+        if c.strip()
+    ]
+    found: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for clause in clauses:
+        m = match_product(clause, products)
+        if m and m[0] not in seen:
+            seen.add(m[0])
+            found.append(m)
+            if len(found) >= limit:
+                return found
+    if not found:
+        m = match_product(q, products)
+        if m:
+            found.append(m)
+    return found
 
 
 def needs_product_context(intent: str) -> bool:

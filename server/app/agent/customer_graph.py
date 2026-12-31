@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from sqlalchemy.orm import Session
@@ -59,6 +59,8 @@ class CustomerRuntime:
     fallback_reply_fn: Callable[[list[dict]], str]
     product_facts_fn: Callable[[Product], str]
     orders_note_fn: Callable[[list[Order], Order | None, str], str]
+    extra_products: list[Product] = field(default_factory=list)
+    all_intents: list[str] = field(default_factory=list)
     query_vec: list[float] | None = None
 
 
@@ -340,35 +342,49 @@ def _build_customer_graph(rt: CustomerRuntime):
                 "你想看哪一件？说个名字我直接把价格、库存和有没有活动报给你。"
             )
         elif route == "db_fact" and rt.product is not None:
-            facts = rt.product_facts_fn(rt.product)
+            all_prods = [rt.product, *(rt.extra_products or [])]
+            fact_blocks = [rt.product_facts_fn(p) for p in all_prods]
+            # 多跳/复合提问：同时问了发货/售后政策时一并附带政策事实，避免漏答子问题
+            for extra_intent in (rt.all_intents or []):
+                if extra_intent in rt.policy_map:
+                    pol = "\n".join(f"{k}：{v}" for k, v in rt.policy_map[extra_intent].items())
+                    fact_blocks.append(f"服务政策（{extra_intent}）：\n{pol}")
+            facts = "\n\n".join(fact_blocks)
             source = "database+llm"
             fallback_source = "database"
-            fallback_answer = rt.answer_from_db_fn(kind, rt.product)
+            fallback_answer = "\n".join(rt.answer_from_db_fn(kind, p) for p in all_prods)
         elif route == "order_policy":
             policy = "\n".join(f"{k}：{v}" for k, v in rt.policy_map[kind].items())
+            blocks: list[str] = []
             if rt.order is not None:
-                facts = (
-                    f"{order_card.order_facts(rt.order, order_by, len(rt.my_order_list))}\n\n"
-                    f"服务政策：\n{policy}"
-                )
+                blocks.append(order_card.order_facts(rt.order, order_by, len(rt.my_order_list)))
                 source = "order+llm"
             else:
-                facts = f"服务政策：\n{policy}"
                 source = "policy+llm"
+            blocks.append(f"服务政策：\n{policy}")
+            # 如果顾客在问物流/售后时还顺带问了商品库存或价格，把商品事实一并带上
+            for p in ([rt.product] if rt.product else []) + list(rt.extra_products or []):
+                blocks.append(rt.product_facts_fn(p))
+            facts = "\n\n".join(blocks)
             fallback_source = "policy"
             fallback_answer = rt.answer_policy_fn(kind, rt.order)
         elif route == "knowledge":
             hits = state.get("rag_hits") or []
-            facts = facts or rag.build_context(hits)
+            kb_facts = facts or rag.build_context(hits)
+            prod_blocks = [rt.product_facts_fn(p) for p in ([rt.product] if rt.product else []) + list(rt.extra_products or [])]
+            facts = "\n\n".join([b for b in (*prod_blocks, kb_facts) if b])
             source = "knowledge+llm"
             fallback_source = "knowledge"
             fallback_answer = rt.fallback_reply_fn(hits) if hits else ""
 
         answer = ""
         used_llm = False
+        is_multi = len(rt.extra_products or []) > 0 or len(rt.all_intents or []) >= 2
         if llm.is_configured():
             try:
                 system_tpl = rt.system_prompt
+                if is_multi:
+                    system_tpl = f"{system_tpl}\n7. 顾客一次问了多个问题或涉及多件商品，请逐条清晰回复，不要遗漏任何子问题。"
                 if summary:
                     system_tpl = f"{system_tpl}\n\n【历史对话摘要】\n{summary}"
                 msgs = llm.build_prompt_messages(
@@ -384,7 +400,7 @@ def _build_customer_graph(rt: CustomerRuntime):
                 text = await llm.chat(
                     msgs,
                     temperature=0.5,
-                    max_tokens=500,
+                    max_tokens=720 if is_multi else 500,
                     scene="customer_agent",
                     route=route,
                 )

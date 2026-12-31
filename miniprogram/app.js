@@ -17,6 +17,9 @@ App({
     role: 'user',
     agentToken: '',
     agentName: '',
+    // tabBar 页面跳转参数透传（wx.switchTab 不支持 query）
+    pendingKeyword: '',
+    pendingPlatform: '',
   },
 
   /** 切换演示身份：user 只清角色，不动客服令牌，方便来回切 */

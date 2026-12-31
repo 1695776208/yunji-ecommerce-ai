@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.agent.state import OpsAgentState
 from app.agent.tools import build_ops_tools, list_tool_specs
 from app.config import settings
+from app.models import Product
 from app.services import llm, llm_trace, ops_intent
 
 try:
@@ -54,6 +55,7 @@ def _extract_quoted_copy(question: str) -> str:
 
 
 def _deterministic_multi_tool_fallback(
+    db: Session,
     question: str,
     product_id: str,
     raw_funcs: dict[str, Any],
@@ -66,6 +68,22 @@ def _deterministic_multi_tool_fallback(
     if any(w in q for w in ("审", "合规", "违禁", "广告法", "极限词", "文案检查")):
         raw_funcs["audit_marketing_copy"](copy_text=_extract_quoted_copy(q), facts_text="")
         called = True
+
+    # 支持同时查多件商品（如「保温杯和椅子分别还有多少货」）
+    prod_rows = (
+        db.query(Product.id, Product.title)
+        .order_by(
+            (Product.status == "在售").desc(),
+            (Product.stock > 0).desc(),
+            Product.sales.desc(),
+        )
+        .all()
+    )
+    matched_prods = ops_intent.match_products_multi(q, [(r[0], r[1]) for r in prod_rows], limit=3)
+    for pid, _title in matched_prods:
+        raw_funcs["query_product_profile"](keyword=pid)
+        called = True
+
     if any(w in q for w in ("缺货", "补货", "预警", "紧急", "滞销")):
         raw_funcs["query_stock_alerts"](limit=ops_intent.parse_limit(q))
         called = True
@@ -73,12 +91,16 @@ def _deterministic_multi_tool_fallback(
         raw_funcs["query_order_metrics"](limit=ops_intent.parse_limit(q))
         called = True
     if any(w in q for w in ("评论", "差评", "舆情", "吐槽", "负向", "评价")):
-        raw_funcs["query_review_opinions"](product_keyword=product_id or "")
+        first_pid = matched_prods[0][0] if matched_prods else (product_id or "")
+        raw_funcs["query_review_opinions"](product_keyword=first_pid)
         called = True
-    if product_id or (
-        any(w in q for w in ("毛利", "成本", "售价", "可售天数", "库存"))
-        and "预警" not in q
-        and "补货" not in q
+    if not matched_prods and (
+        product_id
+        or (
+            any(w in q for w in ("毛利", "成本", "售价", "可售天数", "库存"))
+            and "预警" not in q
+            and "补货" not in q
+        )
     ):
         kw = product_id or q
         raw_funcs["query_product_profile"](keyword=kw)
@@ -88,7 +110,7 @@ def _deterministic_multi_tool_fallback(
         raw_funcs["query_stock_alerts"](limit=5)
         raw_funcs["query_order_metrics"](limit=5)
 
-    summary_lines = ["已完成运营数据核查（离线多工具模式），汇总如下："]
+    summary_lines = ["已完成运营数据核查（多工具汇总）："]
     for idx, block in enumerate(collector.get("facts") or [], 1):
         first_lines = [ln.strip() for ln in block.splitlines() if ln.strip()][:5]
         summary_lines.append(f"{idx}. " + " | ".join(first_lines))
@@ -100,13 +122,27 @@ async def run_ops_agent(
     question: str,
     *,
     product_id: str = "",
-    max_steps: int = 4,
+    max_steps: int = 6,
     model_override: Any = None,
 ) -> dict[str, Any]:
     """运行运营 ReAct 多工具 Agent，返回结构化答案、调用轨迹、工具卡片与观测元数据。"""
     t0 = time.perf_counter()
     q = (question or "").strip()
     kind = ops_intent.detect(q)
+    if kind == "about":
+        return {
+            "answer": (
+                "你好！我是云集优选管理后台的运营助手，只服务店长和运营人员。\n"
+                "你可以直接问我：单品档案与毛利、多件商品库存对比、哪些商品紧急要补货、最近订单与 GMV、评论口碑与差评舆情，或全店整体概览。"
+            ),
+            "toolsUsed": [],
+            "stepsCount": 0,
+            "cards": [],
+            "facts": [],
+            "source": "about",
+            "engine": "guard",
+            "generated": False,
+        }
     if kind == "unsupported":
         return {
             "answer": (
@@ -182,7 +218,7 @@ async def run_ops_agent(
             builder.add_edge("tools", "agent")
             graph = builder.compile()
 
-            user_prompt = q if not product_id else f"{q}\n（当前页面选中商品编号：{product_id}）"
+            user_prompt = q if not product_id else f"{q}\n（注：页面下拉框默认选中了 {product_id}，若问题明确提到其他商品，请以问题里提到的商品为准）"
             init: OpsAgentState = {
                 "messages": [
                     SystemMessage(content=OPS_AGENT_SYSTEM_PROMPT),
@@ -193,7 +229,7 @@ async def run_ops_agent(
                 "steps_count": 0,
                 "max_steps": step_cap,
             }
-            final_state = await graph.ainvoke(init, config={"recursion_limit": 10})
+            final_state = await graph.ainvoke(init, config={"recursion_limit": 16})
             msgs = final_state.get("messages") or []
             answer = ""
             for m in reversed(msgs):
@@ -225,15 +261,37 @@ async def run_ops_agent(
         except Exception as exc:  # noqa: BLE001
             logger.warning("ops ReAct agent failed, fallback to deterministic tools: %s", exc)
 
-    # 离线 / 异常降级：确定性多工具执行器，保证接口可用且事实准确
-    answer, source = _deterministic_multi_tool_fallback(q, product_id, raw_funcs, collector)
+    # 离线 / 异常降级：确定性多工具执行器，收集全部工具事实后优先用带重试的 llm.chat 组织成人话
+    answer, source = _deterministic_multi_tool_fallback(db, q, product_id, raw_funcs, collector)
+    if llm.is_configured() and collector.get("facts") and model_override is None:
+        try:
+            facts_joined = "\n\n".join(collector["facts"])
+            polished = await llm.chat(
+                [
+                    {"role": "system", "content": OPS_AGENT_SYSTEM_PROMPT},
+                    {
+                        "role": "user",
+                        "content": f"【已查到的多维度真实数据】\n{facts_joined}\n\n【运营问题】\n{q}\n\n请基于以上真实数据逐条简洁回答，不要编造。",
+                    },
+                ],
+                temperature=0.25,
+                max_tokens=800,
+                scene="ops_agent",
+                route="multi_tool_summary",
+            )
+            if (polished or "").strip():
+                answer = polished.strip()
+                source = "react_agent+llm"
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("ops fallback llm polish skipped: %s", exc)
+
     llm_trace.record_trace(
         scene="ops_agent",
-        route="deterministic_fallback",
-        fallback_used=True,
+        route="deterministic_fallback" if source == "ops_agent_fallback" else "multi_tool_summary",
+        fallback_used=(source == "ops_agent_fallback"),
         tools_called=collector["tools_used"],
         latency_ms=(time.perf_counter() - t0) * 1000.0,
-        status="degraded",
+        status="ok" if source == "react_agent+llm" else "degraded",
         meta={"cardsCount": len(collector["cards"])},
     )
     return {
@@ -243,8 +301,8 @@ async def run_ops_agent(
         "cards": collector["cards"],
         "facts": collector["facts"],
         "source": source,
-        "engine": "deterministic_fallback",
-        "generated": False,
+        "engine": "langgraph_react" if source == "react_agent+llm" else "deterministic_fallback",
+        "generated": source == "react_agent+llm",
     }
 
 

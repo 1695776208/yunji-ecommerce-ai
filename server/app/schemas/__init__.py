@@ -224,6 +224,29 @@ class PosterGenerateIn(BaseModel):
     style: str = ""
     autoDispatch: bool = False
     lockRealShots: bool = True
+    ecommerceLayout: bool = False
+    highlights: list[str] = []
+    customSpecs: list[dict] = []
+
+
+class PosterPlanIn(BaseModel):
+    """仅调用免费 Qwen4-Max 看图策划海报方案与提示词（0 生图费用，用户确认后再出图）。"""
+
+    productId: str = ""
+    referenceImage: str = ""
+    count: int = 3
+    ratio: str = "3:4"
+    style: str = ""
+    ecommerceLayout: bool = True
+
+
+class PosterCleanRefIn(BaseModel):
+    productId: str = ""
+    storyboardId: str = ""
+    referenceImage: str = ""
+    ratio: str = "9:16"
+    provider: str = ""
+    model: str = ""
 
 
 class PosterRegenerateIn(BaseModel):
@@ -234,6 +257,22 @@ class PosterRegenerateIn(BaseModel):
     syncShots: bool = True
     useRealPhoto: bool = False
     referenceImage: str = ""
+
+
+class PosterChatEditIn(BaseModel):
+    """Nano Banana 式对话改图：普通人直接用大白话告诉 AI 哪里不对。"""
+
+    instruction: str
+    ratio: str = ""
+    provider: str = ""
+    model: str = ""
+    useOriginalProduct: bool = False
+
+
+class ShotChatEditIn(BaseModel):
+    """视频工厂单镜对话改写：用大白话直接让 AI 改画面、口播与字幕。"""
+
+    instruction: str
 
 
 class StoryboardDispatchPostersIn(BaseModel):

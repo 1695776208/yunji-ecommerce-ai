@@ -52,31 +52,31 @@
 
   <!-- 常用服务入口 -->
   <view class="card menu">
-    <view class="cell" bindtap="goAddress">
+    <view class="cell" bindtap="goAddress" hover-class="cell-press" hover-stay-time="100">
       <text class="cell-icon">📍</text>
       <text class="cell-label">收货地址</text>
       <text class="cell-value">{{addrCount}} 个</text>
       <text class="cell-arrow">›</text>
     </view>
-    <view class="cell" bindtap="goFavorites">
+    <view class="cell" bindtap="goFavorites" hover-class="cell-press" hover-stay-time="100">
       <text class="cell-icon">⭐</text>
       <text class="cell-label">心愿收藏</text>
       <text class="cell-value">{{favCount}} 件</text>
       <text class="cell-arrow">›</text>
     </view>
-    <view class="cell" bindtap="goCart">
+    <view class="cell" bindtap="goCart" hover-class="cell-press" hover-stay-time="100">
       <text class="cell-icon">🛍️</text>
       <text class="cell-label">购物袋</text>
       <text class="cell-value">{{cartCount}} 件已选</text>
       <text class="cell-arrow">›</text>
     </view>
-    <view class="cell" bindtap="goChat">
+    <view class="cell" bindtap="goChat" hover-class="cell-press" hover-stay-time="100">
       <text class="cell-icon">💬</text>
       <text class="cell-label">专属顾问</text>
       <text class="cell-value">AI 客服在线</text>
       <text class="cell-arrow">›</text>
     </view>
-    <view class="cell" bindtap="goRole">
+    <view class="cell" bindtap="goRole" hover-class="cell-press" hover-stay-time="100">
       <text class="cell-icon">🔁</text>
       <text class="cell-label">切换身份</text>
       <text class="cell-value">{{roleText}}</text>

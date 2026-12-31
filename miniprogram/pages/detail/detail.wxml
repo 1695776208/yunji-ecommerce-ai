@@ -16,20 +16,52 @@
 </view>
 
 <block wx:elif="{{product}}">
-  <!-- 主图 -->
-  <view class="hero" bindtap="previewImage">
-    <image
-      wx:if="{{product.image && imageOk}}"
-      class="hero-img"
-      src="{{product.image}}"
-      mode="aspectFill"
-      binderror="onImageError"
-    />
-    <view wx:else class="hero-img hero-empty">
-      <view class="hero-empty-icon">🖼️</view>
-      <view>该商品还没有上传图片</view>
+  <!-- 主图 / AI 爆款海报轮播 / AI 爆款讲解视频 -->
+  <view class="hero">
+    <block wx:if="{{mediaTab === 'video' && heroVideos.length > 0}}">
+      <video
+        class="hero-video"
+        src="{{heroVideos[0].mediaUrl}}"
+        poster="{{heroVideos[0].coverUrl}}"
+        controls
+        show-center-play-btn
+        object-fit="contain"
+      />
+    </block>
+    <block wx:else>
+      <swiper
+        wx:if="{{heroImages.length > 0 && imageOk}}"
+        class="hero-swiper"
+        circular
+        bindchange="onHeroChange"
+        indicator-dots="{{heroImages.length > 1}}"
+        indicator-color="rgba(255,255,255,.38)"
+        indicator-active-color="#f3d8a8"
+      >
+        <swiper-item wx:for="{{heroImages}}" wx:key="*this">
+          <image
+            class="hero-img"
+            src="{{item}}"
+            mode="aspectFill"
+            data-url="{{item}}"
+            bindtap="previewImage"
+            binderror="onImageError"
+          />
+        </swiper-item>
+      </swiper>
+      <view wx:else class="hero-img hero-empty">
+        <view class="hero-empty-icon">🖼️</view>
+        <view>该商品还没有上传图片</view>
+      </view>
+    </block>
+    <view wx:if="{{mediaTab === 'image' && heroImages.length > 1}}" class="hero-counter">
+      {{heroIndex + 1}} / {{heroImages.length}}
     </view>
-    <view wx:if="{{product.image && imageOk}}" class="hero-zoom">点击放大</view>
+    <view wx:if="{{heroVideos.length > 0}}" class="hero-tabs">
+      <text class="hero-tab {{mediaTab === 'video' ? 'active' : ''}}" data-tab="video" bindtap="switchMediaTab">▶ 口播视频</text>
+      <text class="hero-tab {{mediaTab === 'image' ? 'active' : ''}}" data-tab="image" bindtap="switchMediaTab">海报图集 ({{heroImages.length}})</text>
+    </view>
+    <view wx:elif="{{heroImages.length > 0 && imageOk}}" class="hero-zoom" bindtap="previewImage" hover-class="tap-active">点击放大 · {{heroImages.length}} 张</view>
   </view>
 
   <view class="container">
@@ -115,25 +147,27 @@
 
   <!-- 底部栏 -->
   <view class="footer detail-footer">
-    <view class="foot-icon" bindtap="goChat">
+    <view class="foot-icon" bindtap="goChat" hover-class="tap-active">
       <text class="foot-emoji">💬</text>
       <text class="foot-text">客服</text>
     </view>
-    <view class="foot-icon" bindtap="toggleFavorite">
+    <view class="foot-icon {{favAnim ? 'fav-pop' : ''}}" bindtap="toggleFavorite" hover-class="tap-active">
       <text class="foot-emoji">{{favorited ? '⭐' : '☆'}}</text>
       <text class="foot-text">{{favorited ? '已收藏' : '收藏'}}</text>
     </view>
-    <view class="foot-icon" bindtap="goCart">
+    <view class="foot-icon" bindtap="goCart" hover-class="tap-active">
       <text class="foot-emoji">🛒</text>
       <text class="foot-text">购物车</text>
     </view>
     <view
       class="btn-line add"
       bindtap="addToCart"
+      hover-class="tap-active"
     >{{adding ? '加入中…' : '加入购物车'}}</view>
     <view
       class="btn-primary buy"
       bindtap="buyNow"
+      hover-class="tap-active"
     >{{product.canBuy ? '立即购买' : '暂时无法下单'}}</view>
   </view>
 </block>

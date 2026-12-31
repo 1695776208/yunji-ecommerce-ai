@@ -37,7 +37,7 @@ def _ffprobe_json(path: str) -> dict:
     out = subprocess.run(
         [exe, "-v", "error", "-print_format", "json",
          "-show_format", "-show_streams", path],
-        capture_output=True, text=True, timeout=60,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
     )
     return json.loads(out.stdout or "{}")
 

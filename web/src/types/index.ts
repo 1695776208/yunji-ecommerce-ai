@@ -104,7 +104,7 @@ export interface RagHit {
   platform: Platform
 }
 
-/** 免费/AI 生成的海报图资产 */
+/** AI 生成的海报图资产 */
 export interface PosterAsset {
   id: string
   batchId: string

@@ -9,11 +9,14 @@
 """
 from __future__ import annotations
 
+import sqlite3
 import time
 import uuid
+from pathlib import Path
 from typing import Any
 
 from app.agent.state import ApprovalFlowState
+from app.config import BASE_DIR, settings
 from app.services import llm_trace
 
 try:
@@ -25,6 +28,11 @@ try:
 except Exception:  # noqa: BLE001
     MemorySaver = END = StateGraph = Command = interrupt = None  # type: ignore[assignment]
     LANGGRAPH_INTERRUPT_AVAILABLE = False
+
+try:
+    from langgraph.checkpoint.sqlite import SqliteSaver  # type: ignore
+except Exception:  # noqa: BLE001
+    SqliteSaver = None  # type: ignore[assignment]
 
 
 HIGH_RISK_ACTIONS = {"refund", "force_address_change", "bulk_restock", "price_override"}
@@ -114,8 +122,63 @@ def _route_after_risk(state: ApprovalFlowState) -> str:
     return "human_approval" if state.get("risk_level") == "high" else "execute_or_reject"
 
 
-_CHECKPOINTER = MemorySaver() if LANGGRAPH_INTERRUPT_AVAILABLE else None
-_COMPILED_GRAPH = None
+_CKPT_PATH: Path = BASE_DIR / "data" / "approval_checkpoints.db"
+_CKPT_CONN: sqlite3.Connection | None = None
+_CHECKPOINTER: Any = None
+_CHECKPOINTER_BACKEND: str = "uninitialized"
+_COMPILED_GRAPH: Any = None
+
+
+def _build_checkpointer() -> Any:
+    global _CKPT_CONN, _CHECKPOINTER, _CHECKPOINTER_BACKEND
+    if _CHECKPOINTER is not None:
+        return _CHECKPOINTER
+    if not LANGGRAPH_INTERRUPT_AVAILABLE:
+        return None
+    if SqliteSaver is not None:
+        _CKPT_PATH.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(_CKPT_PATH), check_same_thread=False)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        saver = SqliteSaver(conn)
+        saver.setup()
+        _CKPT_CONN = conn
+        _CHECKPOINTER = saver
+        _CHECKPOINTER_BACKEND = "sqlite_wal"
+        return _CHECKPOINTER
+    _CHECKPOINTER = MemorySaver()
+    _CHECKPOINTER_BACKEND = "memory"
+    return _CHECKPOINTER
+
+
+def reconfigure_checkpointer(db_path: str | Path) -> None:
+    """Switch checkpoint SQLite path (for isolated restart-recovery tests)."""
+    global _CKPT_PATH
+    reset_graph_for_restart_test()
+    _CKPT_PATH = Path(db_path)
+
+
+def reset_graph_for_restart_test() -> None:
+    """Close SQLite connection & drop compiled graph in RAM to simulate a full process restart."""
+    global _CKPT_CONN, _CHECKPOINTER, _COMPILED_GRAPH, _CHECKPOINTER_BACKEND
+    if _CKPT_CONN is not None:
+        try:
+            _CKPT_CONN.close()
+        except Exception:  # noqa: BLE001
+            pass
+        _CKPT_CONN = None
+    _CHECKPOINTER = None
+    _COMPILED_GRAPH = None
+    _CHECKPOINTER_BACKEND = "uninitialized"
+
+
+def checkpointer_status() -> dict[str, Any]:
+    _build_checkpointer()
+    return {
+        "persistent": _CHECKPOINTER_BACKEND != "memory",
+        "backend": _CHECKPOINTER_BACKEND,
+        "location": str(_CKPT_PATH) if _CHECKPOINTER_BACKEND == "sqlite_wal" else "memory",
+    }
 
 
 def _get_graph():
@@ -124,6 +187,7 @@ def _get_graph():
         return _COMPILED_GRAPH
     if not LANGGRAPH_INTERRUPT_AVAILABLE:
         return None
+    ckpt = _build_checkpointer()
     builder = StateGraph(ApprovalFlowState)
     builder.add_node("assess_risk", _assess_risk)
     builder.add_node("human_approval", _human_approval)
@@ -139,7 +203,7 @@ def _get_graph():
     )
     builder.add_edge("human_approval", "execute_or_reject")
     builder.add_edge("execute_or_reject", END)
-    _COMPILED_GRAPH = builder.compile(checkpointer=_CHECKPOINTER)
+    _COMPILED_GRAPH = builder.compile(checkpointer=ckpt)
     return _COMPILED_GRAPH
 
 
@@ -251,10 +315,13 @@ def resume_approval_flow(
 
 
 def approval_topology() -> dict[str, Any]:
+    ckpt = _build_checkpointer()
     return {
         "name": "HighRiskApprovalGraph",
         "engine": "langgraph" if LANGGRAPH_INTERRUPT_AVAILABLE else "unavailable",
-        "checkpointer": "MemorySaver" if _CHECKPOINTER is not None else "none",
+        "checkpointer": type(ckpt).__name__ if ckpt is not None else "none",
+        "persistent": _CHECKPOINTER_BACKEND != "memory" and ckpt is not None,
+        "backend": _CHECKPOINTER_BACKEND,
         "nodes": ["assess_risk", "human_approval(interrupt)", "execute_or_reject"],
         "highRiskActions": sorted(HIGH_RISK_ACTIONS),
         "highRiskAmountThreshold": HIGH_RISK_AMOUNT_THRESHOLD,

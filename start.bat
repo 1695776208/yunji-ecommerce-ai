@@ -11,7 +11,8 @@ setlocal enabledelayedexpansion
 title ai-ecommerce one-click start
 
 set "ROOT=%~dp0"
-set "PY=C:\Users\LY\AppData\Local\Programs\Python\Python311\python.exe"
+set "PY="
+for /f "delims=" %%i in ('where python 2^>nul') do if not defined PY set "PY=%%i"
 set "BACKEND_PORT=3000"
 set "WEB_PORT=8081"
 
@@ -21,6 +22,13 @@ echo ============================================================
 echo.
 
 REM ---------- 1. interpreter ----------
+if not defined PY (
+    echo [ERROR] python not found in PATH.
+    echo         Install Python 3.11+ or set PY manually at the top of this file.
+    echo.
+    pause
+    exit /b 1
+)
 if not exist "%PY%" (
     echo [ERROR] Python not found:
     echo         %PY%

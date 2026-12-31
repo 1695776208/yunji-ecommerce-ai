@@ -1,0 +1,75 @@
+# 云集优选 · 生产级微服务拆分部署编排（Nginx 统一网关 + biz-service + ai-service + Redis + MySQL + Milvus）
+# 说明：
+#   - 2C2G 低成本单机继续使用 docker-compose.lite.yml（零改动）；
+#   - 流量增长/需要独立扩容 AI Agent 与视频渲染算力时，切换本编排实现业务与 AI 物理隔离：
+#       /api/products, /api/orders, /api/pay, /api/shop, /api/showcase -> biz-service:3000
+#       /api/chat, /api/ops, /api/knowledge, /api/posters, /api/videos -> ai-service:3001
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-yunji2026}
+      MYSQL_DATABASE: ${DB_NAME:-eshop_ai}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  biz-service:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "3000", "--workers", "2"]
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      DB_HOST: mysql
+      REDIS_URL: redis://redis:6379/0
+      AI_SERVICE_URL: http://ai-service:3001
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+
+  ai-service:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["uvicorn", "app.microservice_ai:ai_app", "--host", "0.0.0.0", "--port", "3001", "--workers", "2"]
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      DB_HOST: mysql
+      REDIS_URL: redis://redis:6379/0
+      BIZ_SERVICE_URL: http://biz-service:3000
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "3001:3001"
+
+volumes:
+  mysql_data:

@@ -5,6 +5,8 @@
  * 开发者工具里必须勾选：详情 → 本地设置 → 不校验合法域名、web-view（业务域名）、TLS 版本以及 HTTPS 证书。
  * 否则 http:// 请求会被拦截。
  */
+// 本机联调后端地址（与管理后台 http://localhost:8081 实时联动，支持一键下发 Flow 海报与口播视频）
+// 如需切换至线上服务器，再改为对应公网地址即可
 const BASE_URL = 'http://127.0.0.1:3000'
 
 module.exports = { BASE_URL }

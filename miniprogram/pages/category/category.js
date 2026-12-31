@@ -32,6 +32,24 @@ Page({
     this.load()
   },
 
+  onShow: function () {
+    const app = getApp()
+    const g = (app && app.globalData) || {}
+    const hasPending = Boolean(g.pendingPlatform || g.pendingKeyword)
+    if (hasPending) {
+      const nextPlatform = g.pendingPlatform || ''
+      const nextKeyword = g.pendingKeyword || ''
+      g.pendingPlatform = ''
+      g.pendingKeyword = ''
+      this.setData({ platform: nextPlatform, keyword: nextKeyword })
+      if (this.data.all && this.data.all.length) {
+        this.apply(true)
+      } else {
+        this.load()
+      }
+    }
+  },
+
   onPullDownRefresh: function () {
     const that = this
     this.load().then(function () {

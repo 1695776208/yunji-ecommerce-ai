@@ -504,6 +504,7 @@ async function sendText(text: string) {
       answer: string; kind: string; sourceLabel: string; generated: boolean; cards: any[]; askedAt: string
     }>('/ops/ask', {
       method: 'POST',
+      timeoutMs: 90_000,
       body: JSON.stringify({ question: q, productId: productId.value }),
     })
     messages.value.push({

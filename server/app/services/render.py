@@ -16,6 +16,7 @@ import logging
 import math
 import mimetypes
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -148,10 +149,83 @@ def _probe_duration(path: str) -> float:
         return 0.0
 
 
+def _probe_has_audio(path: str) -> bool:
+    """用 ffprobe 检测视频文件是否包含可用音轨（原生口播模式混流前必检）。"""
+    if not path or not os.path.exists(path):
+        return False
+    ffprobe = str(Path(ffmpeg_bin()).with_name("ffprobe.exe"))
+    if not os.path.exists(ffprobe):
+        ffprobe = shutil.which("ffprobe") or "ffprobe"
+    cmd = [
+        ffprobe, "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "stream=codec_type", "-of", "csv=p=0", path,
+    ]
+    try:
+        out = spawn(cmd, timeout=15)
+        return "audio" in (out.stdout or "").lower()
+    except Exception:
+        return False
+
+
+def _estimate_native_duration(narration: str, fallback_duration: float = 5.0) -> float:
+    """原生配音/口播模式时长估算：支持 5s / 8s / 10s / 15s 档位，尊重用户显式选择的 10s / 15s 商业大片时长。"""
+    if fallback_duration >= 13.0:
+        return 15.0
+    if fallback_duration >= 9.0:
+        return 10.0
+    text = re.sub(r"[\s，。！？、；：,.!?;:]+", "", (narration or "").strip())
+    if not text:
+        return 5.0 if fallback_duration <= 6.0 else 8.0
+    est = len(text) / 5.5 + 0.8
+    if est <= 5.2:
+        return 5.0
+    if est <= 8.2:
+        return 8.0
+    return 10.0
+
+
+_DIGIT_ZH = str.maketrans("0123456789", "零一二三四五六七八九")
+_UNIT_LOOKAHEAD = r"(?![元块毛分角万千百十亿件套个支瓶盒袋包斤克两米厘米毫米升毫升度秒分时天月年岁倍折%|％])"
+_TTS_FIXED_NUMBERS = (
+    # 电商平台/大促/职场常见按位朗读数字（紧跟金额/度量单位时保持数值读法，如「1688元」仍读一千六百八十八元）
+    (re.compile(r"(?<!\d)1688(?!\d)" + _UNIT_LOOKAHEAD), "一六八八"),
+    (re.compile(r"(?<!\d)618(?!\d)" + _UNIT_LOOKAHEAD), "六一八"),
+    (re.compile(r"双11(?!\d)"), "双十一"),
+    (re.compile(r"双12(?!\d)"), "双十二"),
+    (re.compile(r"(?<!\d)996(?!\d)" + _UNIT_LOOKAHEAD), "九九六"),
+    (re.compile(r"(?<!\d)955(?!\d)" + _UNIT_LOOKAHEAD), "九五五"),
+    (re.compile(r"(?<!\d)007(?!\d)" + _UNIT_LOOKAHEAD), "零零七"),
+    (re.compile(r"(?<!\d)3[Cc](?![A-Za-z])"), "三C"),
+    (re.compile(r"(?<!\d)5[Gg](?![A-Za-z])"), "五G"),
+    (re.compile(r"(?<!\d)4[Kk](?![A-Za-z])"), "四K"),
+    (re.compile(r"(?<!\d)7\s*[xX×*]\s*24(?!\d)"), "七乘二十四"),
+)
+_TTS_PHONE_RE = re.compile(r"(?<!\d)(?:400[\-\s]?\d{3}[\-\s]?\d{4}|1[3-9]\d{9})(?!\d)")
+
+
+def normalize_tts_text(text: str) -> str:
+    """将口播文本中易被中文 TTS 错念的数字/专有名词转为标准中文读法（仅作用于配音，不影响字幕）。
+
+    例如：
+    - 「快上1688抢购」→「快上一六八八抢购」（避免念成「一千六百八十八」）
+    - 「到手1688元」保持「到手1688元」（带金额单位按数值正常读）
+    - 「618大促」「双11」「996打工人」→「六一八大促」「双十一」「九九六打工人」
+    """
+    out = (text or "").strip()
+    if not out:
+        return ""
+    for pattern, repl in _TTS_FIXED_NUMBERS:
+        out = pattern.sub(repl, out)
+    # 手机号 / 400 客服号逐位朗读
+    out = _TTS_PHONE_RE.sub(lambda m: re.sub(r"[\-\s]+", "", m.group(0)).translate(_DIGIT_ZH), out)
+    return out
+
+
 async def _tts(text: str, voice: str, out_path: str) -> float:
     import edge_tts
 
-    communicate = edge_tts.Communicate(text, voice)
+    spoken = normalize_tts_text(text)
+    communicate = edge_tts.Communicate(spoken, voice)
     await communicate.save(out_path)
     return _probe_duration(out_path)
 
@@ -419,14 +493,14 @@ def _build_clip(
     out_path: str,
     camera: str = DEFAULT_CAMERA,
     source_video: str | None = None,
+    keep_audio: bool = False,
+    fallback_audio: str | None = None,
 ) -> None:
-    """出单镜**纯视频**片段（不含音轨）。
+    """渲染单镜片段。
 
-    音轨统一在最后一步用整段配音合成：转场只作用于画面，
-    音频若跟着片段走会在重叠区重复播放。
-
-    `source_video` 有值时用 AI 生成的视频做画面源（按分镜画面描述生成），
-    否则用商品图 + 运镜。两种情况都会压字幕。
+    - keep_audio=False（外挂 TTS 模式）：纯视频流（-an），整片合并后再统一合音轨；
+    - keep_audio=True（原生口播模式）：保留 AI 视频原声轨并统一 44.1kHz stereo AAC，
+      若该镜为静态图回落或无原声轨，则采用单镜 fallback_audio 或静音轨占位，保证后续拼接不出错。
     """
     frames = max(int(duration * 30), 30)
     safe_caption = _escape_drawtext(caption[:40])
@@ -439,7 +513,6 @@ def _build_clip(
         )
 
     if source_video:
-        # AI 生成的片段：裁成目标画幅、末尾定格补足时长（AI 片段可能比本镜短），再压字幕
         vf = (
             f"scale={width}:{height}:force_original_aspect_ratio=increase,"
             f"crop={width}:{height},setsar=1,fps=30,"
@@ -456,7 +529,34 @@ def _build_clip(
         )
         cmd = _ff(["-y", "-loop", "1", "-i", image])
 
-    cmd += ["-vf", vf, "-an"]
+    if not keep_audio:
+        cmd += ["-vf", vf, "-an"]
+    else:
+        has_src_audio = bool(source_video and _probe_has_audio(source_video))
+        has_fb_audio = bool(fallback_audio and Path(fallback_audio).exists())
+        if has_src_audio:
+            cmd += [
+                "-vf", vf,
+                "-map", "0:v:0", "-map", "0:a:0",
+                "-af", "aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,apad",
+                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
+            ]
+        elif has_fb_audio:
+            cmd += [
+                "-i", str(fallback_audio),
+                "-vf", vf,
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-af", "aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,apad",
+                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
+            ]
+        else:
+            cmd += [
+                "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+                "-vf", vf,
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
+            ]
+
     cmd += [
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
         "-pix_fmt", "yuv420p", "-t", f"{max(duration, 0.5):.2f}",
@@ -466,12 +566,16 @@ def _build_clip(
 
 
 def _merge_video(
-    clips: list[str], durations: list[float], transitions: list[str], out_path: str
+    clips: list[str],
+    durations: list[float],
+    transitions: list[str],
+    out_path: str,
+    keep_audio: bool = False,
 ) -> None:
-    """按分镜的转场合并视频片段（纯视频，不含音轨）。
+    """按分镜的转场合并视频片段（支持纯视频轨与带原生口播双轨）。
 
     - 全部「硬切/无」→ concat 直接拼（不重编码，快）
-    - 任一镜有转场 → xfade 链式转场（需重编码）
+    - 任一镜有转场 → xfade（keep_audio=True 时同步 acrossfade）
     """
     if len(clips) == 1:
         shutil.copyfile(clips[0], out_path)
@@ -488,32 +592,77 @@ def _merge_video(
     for clip in clips:
         inputs += ["-i", clip]
 
-    chain = "[0:v]"
+    chain_v = "[0:v]"
+    chain_a = "[0:a]"
     offset = 0.0
     parts: list[str] = []
     for i in range(1, len(clips)):
         name = wanted[i - 1]
-        label = f"[x{i}]"
-        # 硬切的镜用极短 fade 近似，避免同一张图上混用 concat 与 xfade 两套滤镜
+        label_v = f"[x{i}]"
         kind = name or "fade"
         dur = t if name else 0.04
-        # offset 是「已合并输出时间轴」上的起点：每做一次转场，总时长就少 dur。
-        # 只累加 durations 会让后面的转场越过片段末尾（画面卡住/黑帧、音画错位）。
         offset += durations[i - 1] - dur
         parts.append(
-            f"{chain}[{i}:v]xfade=transition={kind}:duration={dur}:offset={offset:.2f}{label}"
+            f"{chain_v}[{i}:v]xfade=transition={kind}:duration={dur}:offset={offset:.2f}{label_v}"
         )
-        chain = label
+        chain_v = label_v
+        if keep_audio:
+            label_a = f"[a{i}]"
+            parts.append(f"{chain_a}[{i}:a]acrossfade=d={dur:.2f}:c1=tri:c2=tri{label_a}")
+            chain_a = label_a
 
-    cmd = _ff(
-        ["-y"] + inputs + [
-            "-filter_complex", ";".join(parts),
-            "-map", chain, "-an",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-            "-r", "30", out_path,
-        ]
-    )
+    if keep_audio:
+        cmd = _ff(
+            ["-y"] + inputs + [
+                "-filter_complex", ";".join(parts),
+                "-map", chain_v, "-map", chain_a,
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
+                "-r", "30", out_path,
+            ]
+        )
+    else:
+        cmd = _ff(
+            ["-y"] + inputs + [
+                "-filter_complex", ";".join(parts),
+                "-map", chain_v, "-an",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+                "-r", "30", out_path,
+            ]
+        )
     _run(cmd, timeout=900)
+
+
+def _mux_audio_native(
+    video: str,
+    total: float,
+    out_path: str,
+    bgm_audio: str | None = None,
+) -> float:
+    """原生口播模式混音：完整保留 0:a 原生人声，仅将可选 BGM 按 0.15 低音量柔和铺底。"""
+    has_bgm = bool(bgm_audio and Path(bgm_audio).exists())
+    if not has_bgm:
+        shutil.copyfile(video, out_path)
+        return _probe_duration(out_path) or total
+
+    actual_v = _probe_duration(video) or total
+    fade_start = max(actual_v - 1.2, 0.0)
+    afilter = (
+        f"[0:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=1.0[v_a];"
+        f"[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,"
+        f"volume=0.15,afade=t=in:st=0:d=0.6,afade=t=out:st={fade_start:.2f}:d=1.2[b_a];"
+        f"[v_a][b_a]amix=inputs=2:duration=first:dropout_transition=0,alimiter=limit=0.95[mix_a]"
+    )
+    cmd = _ff([
+        "-y", "-i", video, "-stream_loop", "-1", "-i", str(bgm_audio),
+        "-filter_complex", afilter,
+        "-map", "0:v:0", "-map", "[mix_a]",
+        "-c:v", "copy",
+        "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
+        "-shortest", out_path,
+    ])
+    _run(cmd, timeout=600)
+    return _probe_duration(out_path) or actual_v
 
 
 def _mux_audio(
@@ -599,6 +748,39 @@ def _shot_params_dict(shot: StoryboardShot) -> dict[str, Any]:
         return {}
 
 
+def _shot_continuity(shot: StoryboardShot) -> dict[str, Any]:
+    params = _shot_params_dict(shot)
+    c = params.get("continuity")
+    return c if isinstance(c, dict) else {}
+
+
+def _extract_last_frame(video_path: str, out_jpg: str) -> bytes | None:
+    """用 FFmpeg 毫秒级抽取前一镜头的高清尾帧 JPEG，用于跨镜尾帧接力（Frame Chaining）。"""
+    if not video_path or not os.path.exists(video_path):
+        return None
+    try:
+        cmd = [
+            ffmpeg_bin(),
+            "-y",
+            "-sseof",
+            "-0.15",
+            "-i",
+            video_path,
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            out_jpg,
+        ]
+        spawn(cmd, timeout=20)
+        p = Path(out_jpg)
+        if p.exists() and p.stat().st_size > 1024:
+            return p.read_bytes()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("extract_last_frame failed for %s: %s", video_path, exc)
+    return None
+
+
 def _shot_has_poster(shot: StoryboardShot) -> bool:
     """判断镜头是否已派发专属生成的无文字商业海报底图（适合直接作图生视频首帧）。"""
     params = _shot_params_dict(shot)
@@ -613,35 +795,108 @@ def _ai_shot_prompt(
     camera: str = "",
     with_reference_image: bool = False,
     from_poster: bool = False,
+    provider: str = "",
+    continuity: dict[str, Any] | None = None,
+    chained_from_prev: bool = False,
+    narration: str = "",
+    audio_mode: str = "tts",
 ) -> str:
-    """把分镜的画面描述与运镜转成视频生成提示词。
-
-    - with_reference_image=True & from_poster=True：基于分镜派发的商业海报图做首帧图生视频，
-      强调延续首帧画面与构图，做流畅运镜与微动态（免费 CogVideoX 与 Google 均适用）；
-    - with_reference_image=True（Google Gemini / Veo 等强模型传商品图）：强调还原参考图中的真实商品外观；
-    - with_reference_image=False（智谱无海报时的兜底）：纯文生干净棚拍画面，避免误把白底主图当海报加字。
-    """
+    """按通义万相高阶 5 维导演公式构造真人商业宣传片视频提示词，支持外挂配音与模型原生口播。"""
     subject = (product_title or "商品").strip()[:50]
-    cam = f"，运镜方式：{camera.strip()}" if (camera or "").strip() else ""
+    cam = f"，镜头运动：{camera.strip()}" if (camera or "").strip() else ""
+    p = (provider or "").strip().lower()
+    cont = continuity or {}
+    char_anchor = str(cont.get("characterAnchor") or "").strip()[:90]
+    scene_anchor = str(cont.get("sceneAnchor") or "").strip()[:100]
+    bridge = str(cont.get("bridge") or "").strip()[:60]
+    action_arc = str(cont.get("actionArc") or "").strip()[:90]
+    realism = str(cont.get("realismStyle") or "").strip()[:110] or (
+        "35mm 电影胶片实拍质感，自然窗光与真实环境阴影，真实皮肤纹理与衣物自然褶皱，浅景深光学虚化，轻微手持呼吸感"
+    )
+    needs_product = cont.get("needsProduct", True) is not False
+    use_native_speech = (audio_mode or "tts").strip().lower() == "native"
+    spoken_line = normalize_tts_text(narration) if narration else ""
+    is_multi_shot_script = any(
+        k in (visual or "")
+        for k in ("多镜头", "镜头1", "镜头 1", "第1个镜头", "[0-", "【0-", "切至")
+    )
+    is_host_talking = any(
+        k in (visual or "")
+        for k in ("面对镜头", "对着镜头", "博主", "主播", "开口", "微笑介绍", "出镜讲解")
+    )
+    if use_native_speech and spoken_line:
+        if is_host_talking:
+            speech_tail = (
+                f"出镜人物面对镜头亲切微笑、自然流畅地用清晰标准中文普通话口播：“{spoken_line}”，"
+                "口型精准同步、吐字清晰生动、手势贴合商品演示，伴随轻柔质感背景音乐。"
+            )
+        else:
+            speech_tail = (
+                f"配以电影级高级质感中文商业广告旁白：“{spoken_line}”，"
+                "声线温润清澈、节奏舒缓有力，伴随贴合画面动作的细腻物理音效与高级极简广告配乐。"
+            )
+    elif use_native_speech:
+        speech_tail = (
+            "原生音频必须清晰、标准、自然地用中文普通话完整朗读出剧本双引号内的全部商品讲解与口播台词（音色亲切清澈、节奏贴合每个镜头画面，若有人物面对镜头说话则口型精准同步），"
+            "同时搭配轻柔克制的质感背景音乐与真实细节音效，无杂音。"
+        )
+    else:
+        speech_tail = "无旁白对白（No dialogue）。"
+
+    # 仅给高上限模型（通义万相/Google）注入完整导演圣经，智谱 512 字符上限走精炼版避免截断
+    rich_mode = p in {"dashscope", "google", "google_veo"}
+    anchor_bits: list[str] = []
+    if rich_mode:
+        if char_anchor:
+            anchor_bits.append(f"固定主角：{char_anchor}")
+        if scene_anchor:
+            anchor_bits.append(f"固定实拍场景：{scene_anchor}")
+        if bridge:
+            anchor_bits.append(f"镜头衔接：{bridge}")
+        if action_arc:
+            anchor_bits.append(f"起落幅动作：{action_arc}")
+    anchor_str = ("；".join(anchor_bits) + "。") if anchor_bits else ""
+    realism_guard = (
+        f"摄影质感：{realism}；严禁AI塑料磨皮感、严禁影楼假棚拍光、严禁人物畸变或穿模。"
+        if rich_mode
+        else "人物动作自然真实、光影柔和流畅。"
+    )
+
+    if chained_from_prev and with_reference_image:
+        return (
+            f"无缝衔接上一镜头末帧画面，保持同一主角相貌/发型/穿搭、同一实拍空间道具与自然光影完全连续不变，单一连贯镜头无切镜。"
+            f"{anchor_str}本镜动态演绎：{visual.strip()}{cam}。"
+            f"{f'画面中的商品「{subject}」外观配色保持连贯一致。' if needs_product else ''}"
+            f"{realism_guard}严禁出现任何文字、字幕、标签、价格、logo、水印或边框。{speech_tail}"
+        )
     if with_reference_image and from_poster:
         return (
-            f"以首帧商业海报画面为起点，保持主体「{subject}」外观、配色、构图与光影连贯一致，单一连贯镜头无切镜。"
-            f"动态演绎：{visual.strip()}{cam}，镜头运动平缓丝滑，光影自然流动。"
-            "绝不生成任何文字、字幕、标签、logo、水印或边框，无旁白对白。"
+            f"以首帧画面为自然起点，保持人物相貌、场景环境与商品「{subject}」的外观、配色和材质完全一致，单一连贯镜头无切镜。"
+            f"{anchor_str}真实宣传片动态演绎：{visual.strip()}{cam}。"
+            f"{realism_guard}严禁出现任何文字、字幕、标签、价格、logo、水印或边框，画面干净真实。{speech_tail}"
         )
     if with_reference_image:
+        shot_lead = (
+            "多镜头高级商业品牌广告大片（multi-shot commercial film，统一场景影调与商品外观，按时间戳丝滑剪辑切换）。"
+            if is_multi_shot_script
+            else "单一连贯实拍宣传片镜头，无画面切镜（single continuous shot, no scene cuts）。"
+        )
+        extra_r2v = (
+            "参考图片中的商品作为主角融入真实高级光影与使用场景，绝不让商品孤立停留在生硬白底上。"
+            if p == "dashscope" and needs_product
+            else ""
+        )
         return (
-            f"单一连贯镜头，无画面切镜（single continuous shot, no scene cuts）。"
-            f"高质量商业电商短视频实拍画面：{visual.strip()}{cam}。"
-            f"主体商品为「{subject}」，请严格保持参考图片中商品的外观、颜色、材质与比例一致。"
-            "自然真实的电影级光影与细腻景深，动作流畅连贯。"
-            "画面中绝不出现任何文字、字幕、标题、价格标签、认证徽章、logo、水印或边框，无旁白对白（No dialogue）。"
+            f"{shot_lead}"
+            f"{anchor_str}真实商业广告拍摄质感：{visual.strip()}{cam}。"
+            f"{f'主体商品为「{subject}」，严格保持参考图片中商品的颜色、造型、材质与细节一致。' if needs_product else ''}{extra_r2v}"
+            f"{realism_guard}严禁生成任何文字、字幕、标题、价格标签、认证徽章、logo、水印或边框。{speech_tail}"
         )
     return (
-        f"单一连贯镜头，无画面切镜（single continuous shot, no scene cuts）。"
-        f"电商短视频画面：{visual.strip()}{cam}。"
-        f"主体是「{subject}」。纯色简洁背景，柔和棚拍光线，画面干净留白。"
-        "画面中不出现任何文字、字幕、标题、标签、logo、水印、边框或其他物体，无旁白对白（No dialogue）。"
+        f"单一连贯实拍宣传片镜头，无画面切镜（single continuous shot, no scene cuts）。"
+        f"{anchor_str}真实生活/办公场景电商广告画面：{visual.strip()}{cam}。"
+        f"{f'围绕商品「{subject}」演绎真实使用体验。' if needs_product else ''}"
+        f"{realism_guard}画面中不出现任何文字、字幕、标题、标签、logo、水印、边框。{speech_tail}"
     )
 
 
@@ -666,13 +921,27 @@ def _ai_shot_note(
 
 
 def _resolve_product_image(db: Session, storyboard: Storyboard) -> str:
+    """解析商品参考图：优先使用去字后的无字高清参考图（cleanRefImage），避免 1688 促销字污染画面。"""
     product_image = ""
+    clean_ref = ""
     if storyboard.product_id:
         from app.models import Product
 
         product = db.get(Product, storyboard.product_id)
-        if product and product.image:
-            product_image = product.image
+        if product:
+            if product.extra:
+                try:
+                    ex = json.loads(product.extra)
+                    if isinstance(ex, dict) and ex.get("cleanRefImage"):
+                        clean_ref = str(ex["cleanRefImage"]).strip()
+                except json.JSONDecodeError:
+                    pass
+            if product.image:
+                product_image = product.image
+    if clean_ref and resolve_image(clean_ref):
+        return clean_ref
+    if (storyboard.cover or "").strip().startswith("/uploads/clean-ref-") and resolve_image(storyboard.cover):
+        return storyboard.cover
     return product_image or storyboard.cover or ""
 
 
@@ -694,8 +963,10 @@ async def generate_single_shot_video(
     provider: str = "",
     model: str = "",
     use_product_image: str | bool = "auto",
+    chain_frames: bool = True,
+    audio_mode: str = "tts",
 ) -> dict[str, Any]:
-    """为单个镜头独立生成 AI 视频片段并写入 shot.params 缓存。"""
+    """为单个镜头独立生成 AI 视频片段并写入 shot.params 缓存，支持跨镜尾帧衔接、导演圣经与原生口播。"""
     from app.services import video_gen
 
     target_provider = video_gen.resolve_provider(provider or None, model or None)
@@ -703,27 +974,84 @@ async def generate_single_shot_video(
     if not video_gen.is_configured(target_provider):
         raise video_gen.VideoNotConfigured(video_gen.reason_unavailable(target_provider))
 
+    want_native = (audio_mode or "tts").strip().lower() == "native"
+    use_native = want_native and video_gen.supports_native_audio(target_provider, target_model)
+    effective_audio_mode = "native" if use_native else "tts"
+
+    continuity = _shot_continuity(shot)
+    shot_params = _shot_params_dict(shot)
     has_poster = _shot_has_poster(shot)
     use_ref = _parse_bool_mode(
         use_product_image,
         has_poster or video_gen.supports_reference_image(target_provider, target_model),
     )
 
-    product_image = _resolve_product_image(db, storyboard)
-    img_path = resolve_image(shot.image) or resolve_image(product_image)
-    img_bytes, img_mime = load_image_bytes(img_path) if use_ref else (None, "image/jpeg")
-    used_poster_i2v = bool(img_bytes and has_poster and resolve_image(shot.image))
+    img_bytes: bytes | None = None
+    img_mime = "image/jpeg"
+    used_poster_i2v = False
+    chained_from_prev = False
+
+    # 若开启尾帧接力、本镜标记了动作顺接、未手动上传本地图片且上一镜已有视频，抽上一镜高清尾帧当本镜首帧！
+    if (
+        chain_frames
+        and use_ref
+        and continuity.get("chainFromPrev")
+        and shot_params.get("posterProvider") != "upload"
+    ):
+        ordered_shots = sorted(storyboard.shots, key=lambda x: x.seq)
+        prev_shot = next((s for s in reversed(ordered_shots) if s.seq < shot.seq), None)
+        if prev_shot is not None:
+            prev_video = resolve_media_video(_shot_params_dict(prev_shot).get("aiVideo"))
+            if prev_video:
+                tmp_jpg = str(settings.MEDIA_DIR / f"_chain-{shot.id}-{uuid.uuid4().hex[:6]}.jpg")
+                try:
+                    frame_bytes = _extract_last_frame(prev_video, tmp_jpg)
+                    if frame_bytes:
+                        img_bytes = frame_bytes
+                        img_mime = "image/jpeg"
+                        chained_from_prev = True
+                finally:
+                    try:
+                        os.remove(tmp_jpg)
+                    except OSError:
+                        pass
+
+    if not chained_from_prev and use_ref:
+        product_image = _resolve_product_image(db, storyboard)
+        shot_img = resolve_image(shot.image)
+        # 绝不把带卖点文字的商品海报（poster-ecom-*）当作视频首帧
+        if shot_img and Path(shot_img).name.startswith("poster-ecom-"):
+            shot_img = None
+        # 痛点镜（needsProduct=False）若无专属真人剧照，绝不回落白底商品图
+        if shot_img:
+            img_path = shot_img
+        elif continuity.get("needsProduct", True) is False:
+            img_path = None
+        else:
+            img_path = resolve_image(product_image)
+        img_bytes, img_mime = load_image_bytes(img_path) if img_path else (None, "image/jpeg")
+        used_poster_i2v = bool(img_bytes and has_poster and shot_img)
 
     visual_desc = (shot.visual or "").strip() or (shot.caption or "").strip() or (shot.narration or "").strip()
     if not visual_desc and not img_bytes:
         raise video_gen.VideoGenError("当前镜头的画面描述与商品图均为空，请先填写画面描述")
 
+    shot_dur = (
+        _estimate_native_duration(shot.narration, float(shot.duration or 5.0))
+        if use_native
+        else float(shot.duration or 5.0)
+    )
     prompt = _ai_shot_prompt(
         visual_desc,
         storyboard.product_title,
         camera=shot.camera,
         with_reference_image=bool(img_bytes),
         from_poster=used_poster_i2v,
+        provider=target_provider,
+        continuity=continuity,
+        chained_from_prev=chained_from_prev,
+        narration=shot.narration or "",
+        audio_mode=effective_audio_mode,
     )
     res = await video_gen.generate(
         prompt,
@@ -732,7 +1060,8 @@ async def generate_single_shot_video(
         model=target_model,
         provider=target_provider,
         aspect_ratio=storyboard.ratio or "9:16",
-        duration=float(shot.duration or 5.0),
+        duration=shot_dur,
+        enable_audio=use_native,
     )
 
     video_name = Path(res["path"]).name
@@ -744,6 +1073,8 @@ async def generate_single_shot_video(
     params["aiModel"] = res.get("model") or target_model
     params["useProductImage"] = bool(img_bytes)
     params["usedPosterI2V"] = used_poster_i2v
+    params["chainedFromPrev"] = chained_from_prev
+    params["audioMode"] = effective_audio_mode
     shot.params = json.dumps(params, ensure_ascii=False)
     db.commit()
     db.refresh(shot)
@@ -757,6 +1088,8 @@ async def generate_single_shot_video(
         "model": params["aiModel"],
         "usedReferenceImage": bool(img_bytes),
         "usedPosterI2V": used_poster_i2v,
+        "chainedFromPrev": chained_from_prev,
+        "audioMode": effective_audio_mode,
         "bytes": res["bytes"],
         "params": params,
     }
@@ -771,6 +1104,8 @@ def render_task(
     use_product_image: str = "auto",
     bgm: str = "none",
     reuse_cached: bool = True,
+    chain_frames: bool = True,
+    audio_mode: str = "tts",
 ) -> None:
     """同步渲染入口（在后台任务里调用）。
 
@@ -810,24 +1145,43 @@ def render_task(
         note_ai_failed: list[str] = []
         reused_count = 0
 
-        # 整段一次性配音：只发一次公网请求（逐镜多次请求极易触发 DNS 抖动），
-        # 再用实际音频时长按字数比例回写每镜时间轴。
+        # 判定是否启用「模型原生口播模式（带口型同步）」
+        use_ai = visual_mode == "ai"
+        want_native = (audio_mode or "tts").strip().lower() == "native"
+        use_native_audio = False
+        if use_ai and want_native:
+            from app.services import video_gen as _vg
+
+            _tp = _vg.resolve_provider(video_provider or None, video_model or None)
+            _tm = (video_model or "").strip() or _vg.default_model(_tp)
+            use_native_audio = _vg.supports_native_audio(_tp, _tm)
+        effective_audio_mode = "native" if use_native_audio else "tts"
+
         narrations = [s.narration.strip() for s in shots]
         full_text = "，".join([n for n in narrations if n])
         full_audio = str(work / "full.mp3")
         tts_ok = False
         full_duration = 0.0
-        if full_text:
-            tts_ok, full_duration = _tts_with_retry(full_text, storyboard.voice, full_audio)
 
-        if tts_ok and full_duration > 0:
-            weights = [max(len(n), 1) for n in narrations]
-            total_weight = sum(weights) or 1
-            durations = [max(full_duration * w / total_weight, 1.0) for w in weights]
-            scale = full_duration / sum(durations)
-            durations = [round(d * scale, 1) for d in durations]
+        if use_native_audio:
+            # 原生口播模式跳过整段 edge-tts，按字数映射 5s / 8s / 10s 档位防台词截断
+            durations = [
+                _estimate_native_duration(s.narration, float(s.duration or 5.0))
+                for s in shots
+            ]
         else:
-            durations = [max(float(s.duration or 3.0), 1.0) for s in shots]
+            # 外挂配音模式：整段一次性 TTS，再用实际音频时长按字数权重回写时间轴
+            if full_text:
+                tts_ok, full_duration = _tts_with_retry(full_text, storyboard.voice, full_audio)
+
+            if tts_ok and full_duration > 0:
+                weights = [max(len(n), 1) for n in narrations]
+                total_weight = sum(weights) or 1
+                durations = [max(full_duration * w / total_weight, 1.0) for w in weights]
+                scale = full_duration / sum(durations)
+                durations = [round(d * scale, 1) for d in durations]
+            else:
+                durations = [max(float(s.duration or 3.0), 1.0) for s in shots]
 
         # 回写真实时长
         for i, shot in enumerate(shots):
@@ -837,10 +1191,19 @@ def render_task(
 
         # AI 画面阶段：先复用单镜缓存，再对缺失镜头做可控并发生成
         ai_videos: dict[int, str | None] = {i: None for i in range(total)}
-        use_ai = visual_mode == "ai"
         used_provider_label = ""
         poster_i2v_count = 0
         poster_shot_count = sum(1 for s in shots if _shot_has_poster(s))
+
+        if not use_ai:
+            # 极速海报模式下也尊重用户为单镜手动上传的本地实拍视频片段
+            for i, shot in enumerate(shots):
+                p_obj = _shot_params_dict(shot)
+                if p_obj.get("aiProvider") == "upload":
+                    cached_path = resolve_media_video(p_obj.get("aiVideo"))
+                    if cached_path:
+                        ai_videos[i] = cached_path
+                        reused_count += 1
 
         if use_ai:
             from app.services import video_gen
@@ -851,13 +1214,19 @@ def render_task(
             concurrency = video_gen.recommended_concurrency(target_provider, target_model)
             provider_default_ref = video_gen.supports_reference_image(target_provider, target_model)
 
-            # 1) 检查单镜已有 AI 视频缓存
+            # 1) 检查单镜已有 AI 视频缓存（原生口播模式下不误复用静音缓存）
             pending_indices: list[int] = []
             for i, shot in enumerate(shots):
                 cached_path = None
                 if reuse_cached:
                     p_obj = _shot_params_dict(shot)
-                    cached_path = resolve_media_video(p_obj.get("aiVideo"))
+                    cand_path = resolve_media_video(p_obj.get("aiVideo"))
+                    if cand_path:
+                        if use_native_audio and p_obj.get("aiProvider") != "upload":
+                            if p_obj.get("audioMode") == "native" or _probe_has_audio(cand_path):
+                                cached_path = cand_path
+                        else:
+                            cached_path = cand_path
                 if cached_path:
                     ai_videos[i] = cached_path
                     reused_count += 1
@@ -878,23 +1247,61 @@ def render_task(
                 )
                 db.commit()
 
-                async def _run_batch() -> dict[int, tuple[dict[str, Any] | None, str | None, bool]]:
-                    sem = asyncio.Semaphore(concurrency)
-                    out: dict[int, tuple[dict[str, Any] | None, str | None, bool]] = {}
+                has_chain_plan = chain_frames and any(
+                    _shot_continuity(shots[idx]).get("chainFromPrev") for idx in pending_indices
+                )
+                eff_concurrency = 1 if has_chain_plan else concurrency
+
+                async def _run_batch() -> dict[int, tuple[dict[str, Any] | None, str | None, bool, bool]]:
+                    sem = asyncio.Semaphore(eff_concurrency)
+                    out: dict[int, tuple[dict[str, Any] | None, str | None, bool, bool]] = {}
+                    live_videos: dict[int, str] = {k: v for k, v in ai_videos.items() if v}
 
                     async def _one(idx: int) -> None:
                         nonlocal done_ai
                         shot = shots[idx]
+                        continuity = _shot_continuity(shot)
+                        shot_params = _shot_params_dict(shot)
                         has_poster = _shot_has_poster(shot)
                         shot_use_ref = _parse_bool_mode(
                             use_product_image,
                             has_poster or provider_default_ref,
                         )
-                        img_path = resolve_image(shot.image) or resolve_image(product_image)
-                        img_bytes, img_mime = (
-                            load_image_bytes(img_path) if shot_use_ref else (None, "image/jpeg")
-                        )
-                        used_poster_i2v = bool(img_bytes and has_poster and resolve_image(shot.image))
+                        img_bytes: bytes | None = None
+                        img_mime = "image/jpeg"
+                        used_poster_i2v = False
+                        chained_from_prev = False
+
+                        if (
+                            chain_frames
+                            and shot_use_ref
+                            and continuity.get("chainFromPrev")
+                            and shot_params.get("posterProvider") != "upload"
+                            and idx > 0
+                            and live_videos.get(idx - 1)
+                        ):
+                            chain_jpg = os.path.join(work, f"chain_{idx}.jpg")
+                            frame_bytes = _extract_last_frame(live_videos[idx - 1], chain_jpg)
+                            if frame_bytes:
+                                img_bytes = frame_bytes
+                                img_mime = "image/jpeg"
+                                chained_from_prev = True
+
+                        if not chained_from_prev and shot_use_ref:
+                            shot_img = resolve_image(shot.image)
+                            if shot_img and Path(shot_img).name.startswith("poster-ecom-"):
+                                shot_img = None
+                            if shot_img:
+                                img_path = shot_img
+                            elif continuity.get("needsProduct", True) is False:
+                                img_path = None
+                            else:
+                                img_path = resolve_image(product_image)
+                            img_bytes, img_mime = (
+                                load_image_bytes(img_path) if img_path else (None, "image/jpeg")
+                            )
+                            used_poster_i2v = bool(img_bytes and has_poster and shot_img)
+
                         visual_desc = (
                             (shot.visual or "").strip()
                             or (shot.caption or "").strip()
@@ -907,7 +1314,32 @@ def render_task(
                             camera=shot.camera,
                             with_reference_image=bool(img_bytes),
                             from_poster=used_poster_i2v,
+                            provider=target_provider,
+                            continuity=continuity,
+                            chained_from_prev=chained_from_prev,
+                            narration=shot.narration or "",
+                            audio_mode=effective_audio_mode,
                         )
+                        def _on_cloud_progress(cloud_status: str, elapsed_s: float, remote_tid: str = "") -> None:
+                            st_zh = {
+                                "PENDING": "云端排队中",
+                                "RUNNING": "云端正在渲染视频",
+                                "SUCCEEDED": "云端渲染完成，正在下载成片",
+                            }.get(cloud_status, f"云端状态 {cloud_status}")
+                            # 平滑推进进度条（10% -> 82%），避免单镜长时间渲染时页面假死在 5%
+                            if total == 1:
+                                est_total = 180.0 if ("wan2.7" in target_model.lower() or durations[idx] >= 12) else 75.0
+                                pct = min(84, max(10, int(10 + (elapsed_s / est_total) * 72)))
+                                if cloud_status == "SUCCEEDED":
+                                    pct = 88
+                                task.progress = max(task.progress or 0, pct)
+                            task.note = (
+                                f"[{target_provider}/{target_model}] {st_zh}（已用 {int(elapsed_s)} 秒"
+                                + (f"，任务 {remote_tid[:8]}" if remote_tid else "")
+                                + "）"
+                            )
+                            db.commit()
+
                         async with sem:
                             try:
                                 res = await video_gen.generate(
@@ -918,11 +1350,15 @@ def render_task(
                                     provider=target_provider,
                                     aspect_ratio=storyboard.ratio or "9:16",
                                     duration=durations[idx],
+                                    enable_audio=use_native_audio,
+                                    on_progress=_on_cloud_progress,
                                 )
-                                out[idx] = (res, None, used_poster_i2v)
+                                if res and res.get("path"):
+                                    live_videos[idx] = res["path"]
+                                out[idx] = (res, None, used_poster_i2v, chained_from_prev)
                             except Exception as exc:  # noqa: BLE001  单镜失败不拖垮整片
                                 logger.warning("AI 画面生成失败（镜 %s）：%s", shot.seq, exc)
-                                out[idx] = (None, str(exc), used_poster_i2v)
+                                out[idx] = (None, str(exc), used_poster_i2v, chained_from_prev)
                             finally:
                                 done_ai += 1
                                 task.progress = int(done_ai / total * 70)
@@ -932,16 +1368,23 @@ def render_task(
                                     target_provider,
                                     target_model,
                                     time.monotonic() - t0,
-                                    concurrency,
+                                    eff_concurrency,
                                 )
                                 db.commit()
 
-                    await asyncio.gather(*(_one(idx) for idx in pending_indices))
+                    if has_chain_plan:
+                        # 存在跨镜尾帧衔接时严格按镜头顺序生成，保证后镜拿到前镜真实末帧
+                        for idx in sorted(pending_indices):
+                            await _one(idx)
+                    else:
+                        await asyncio.gather(*(_one(idx) for idx in pending_indices))
                     return out
 
                 batch_results = asyncio.run(_run_batch())
                 for idx in pending_indices:
-                    res, err, used_poster_i2v = batch_results.get(idx, (None, "未知错误", False))
+                    res, err, used_poster_i2v, chained_from_prev = batch_results.get(
+                        idx, (None, "未知错误", False, False)
+                    )
                     shot = shots[idx]
                     if res and res.get("path"):
                         ai_videos[idx] = res["path"]
@@ -950,19 +1393,65 @@ def render_task(
                         # 顺手把新生成的单镜写入 params 缓存，后续微调文案/字幕重出片可直接秒复用
                         p_obj = _shot_params_dict(shot)
                         p_obj["aiVideo"] = f"/media/{Path(res['path']).name}"
+                        p_obj["chainedFromPrev"] = chained_from_prev
                         p_obj["aiProvider"] = res.get("provider") or target_provider
                         p_obj["aiModel"] = res.get("model") or target_model
                         p_obj["usedPosterI2V"] = used_poster_i2v
+                        p_obj["audioMode"] = effective_audio_mode
                         shot.params = json.dumps(p_obj, ensure_ascii=False)
                     else:
-                        note_ai_failed.append(f"镜{shot.seq}({(err or '')[:40]})")
+                        note_ai_failed.append(f"镜{shot.seq}({(err or '')[:160]})")
                 db.commit()
 
-        # 逐镜压字幕与编码
+        # 一镜到底 AI 原生口播快速直出：单镜已成功生成带原声视频时，彻底跳过 FFmpeg 硬烧字幕与重编码，原画质无损输出
+        final_name = f"{task.id}.mp4"
+        final_path = settings.MEDIA_DIR / final_name
+        if use_native_audio and total == 1 and ai_videos.get(0):
+            src_one = ai_videos[0]
+            actual_dur = round(_probe_duration(src_one) or durations[0], 1)
+            durations[0] = actual_dur
+            shots[0].duration = actual_dur
+            bgm_path = _prepare_bgm_audio(bgm, actual_dur, work)
+            if bgm_path:
+                actual = _mux_audio_native(src_one, actual_dur, str(final_path), bgm_audio=bgm_path)
+            else:
+                shutil.copyfile(src_one, str(final_path))
+                actual = actual_dur
+            task.output_path = final_name
+            task.duration = round(actual or actual_dur, 1)
+            task.status = "已完成"
+            task.progress = 100
+            task.error_msg = ""
+            task.note = f"一镜到底 AI 原生口播宣传片已出片（{used_provider_label} · 原画质无字幕直出）"
+            storyboard.status = "已完成"
+            db.commit()
+            return
+
+        # 逐镜编码（AI 原生模式绝不烧录土味 FFmpeg 字幕；若某镜回落静态图则单独 edge-tts 补音兜底）
+        native_fallback_tts_failed = 0
         for i, shot in enumerate(shots):
             duration = durations[i]
             source_video = ai_videos.get(i)
             image = resolve_image(shot.image) or resolve_image(product_image)
+
+            fb_audio: str | None = None
+            if use_native_audio and source_video:
+                actual_clip_dur = _probe_duration(source_video)
+                if actual_clip_dur and actual_clip_dur >= 1.0:
+                    duration = round(actual_clip_dur, 1)
+                    durations[i] = duration
+                    shot.duration = duration
+            elif use_native_audio and not source_video and (shot.narration or "").strip():
+                fb_path = str(work / f"fb_tts_{i}.mp3")
+                ok_fb, fb_dur = _tts_with_retry(shot.narration.strip(), storyboard.voice, fb_path)
+                if ok_fb:
+                    fb_audio = fb_path
+                    if fb_dur > duration:
+                        duration = round(fb_dur, 1)
+                        durations[i] = duration
+                        shot.duration = duration
+                else:
+                    native_fallback_tts_failed += 1
 
             if not source_video:
                 if not image:
@@ -973,13 +1462,15 @@ def render_task(
             clip = str(work / f"clip_{i}.mp4")
             _build_clip(
                 image or "",
-                shot.caption or shot.narration,
+                "" if (use_native_audio or use_ai) else (shot.caption or shot.narration),
                 duration,
                 width,
                 height,
                 clip,
                 camera=shot.camera,
                 source_video=source_video,
+                keep_audio=use_native_audio,
+                fallback_audio=fb_audio,
             )
             clips.append(clip)
 
@@ -991,10 +1482,14 @@ def render_task(
         # 画面阶段结束，进入配音、BGM 与转场合成
         task.progress = 92
         bgm_label = f" + BGM({bgm})" if bgm and bgm != "none" else ""
-        task.note = f"画面已就绪，正在合成配音{bgm_label}、字幕与转场"
+        task.note = (
+            f"画面已就绪，正在合成原生口播{bgm_label}"
+            if use_native_audio
+            else f"画面已就绪，正在合成配音{bgm_label}与转场"
+        )
         db.commit()
 
-        tts_failed = 0 if tts_ok else total
+        tts_failed = native_fallback_tts_failed if use_native_audio else (0 if tts_ok else total)
 
         merged = str(work / "merged.mp4")
         _merge_video(
@@ -1002,19 +1497,26 @@ def render_task(
             durations,
             [s.transition for s in shots],
             merged,
+            keep_audio=use_native_audio,
         )
 
-        final_name = f"{task.id}.mp4"
-        final_path = settings.MEDIA_DIR / final_name
         total_seconds = round(sum(durations), 1)
         bgm_path = _prepare_bgm_audio(bgm, total_seconds, work)
-        actual = _mux_audio(
-            merged,
-            full_audio if tts_ok else None,
-            total_seconds,
-            str(final_path),
-            bgm_audio=bgm_path,
-        )
+        if use_native_audio:
+            actual = _mux_audio_native(
+                merged,
+                total_seconds,
+                str(final_path),
+                bgm_audio=bgm_path,
+            )
+        else:
+            actual = _mux_audio(
+                merged,
+                full_audio if tts_ok else None,
+                total_seconds,
+                str(final_path),
+                bgm_audio=bgm_path,
+            )
 
         task.output_path = final_name
         task.duration = round(actual or total_seconds, 1)

@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import func
+from sqlalchemy import func, tuple_
 from sqlalchemy.orm import Session
 
 from app.api.core import ApiError, ok, page
@@ -90,18 +90,10 @@ def list_orders(
     client_id: str = Query(""),
     page_no: int = Query(1, alias="page", ge=1),
     size: int = Query(20, ge=1, le=200),
+    cursor: str | None = None,
     db: Session = Depends(get_db),
 ):
-    """订单列表。
-
-    **归属参数必须同时接受 `clientId` 和 `client_id`**：
-    小程序统一发 `clientId`（和 /shop 地址、购物车接口同一个口径），
-    只声明 `client_id` 时 FastAPI 会把它当作另一个查询参数，
-    于是顾客端拿不到过滤条件，直接返回全库订单——这正是「别的账号的订单串到自己名下」的根因。
-
-    带 clientId 时只返回本人订单（无主订单、种子订单一律不出现）；
-    后台管理页不带 clientId，仍可看全部。
-    """
+    """订单列表（同时兼容传统页码分页与 O(log N) Keyset 游标深分页）。"""
     cid = (clientId or client_id or "").strip()
     q = db.query(Order)
     if status:
@@ -112,8 +104,41 @@ def list_orders(
         q = q.filter(Order.channel == channel)
     if cid:
         q = q.filter(Order.client_id == cid[:64])
+
+    if isinstance(cursor, str):
+        cq = q
+        if cursor.strip():
+            try:
+                ts_str, cur_id = cursor.strip().split("|", 1)
+                cur_ts = datetime.fromisoformat(ts_str)
+            except ValueError as exc:
+                raise ApiError("无效的游标参数 cursor", 40045, 400) from exc
+            # SQL 行值元组比较，直接命中 (created_at, id) 联合索引，避免 OR 导致索引退化
+            cq = cq.filter(tuple_(Order.created_at, Order.id) < (cur_ts, cur_id))
+        rows = cq.order_by(Order.created_at.desc(), Order.id.desc()).limit(size + 1).all()
+        has_more = len(rows) > size
+        page_rows = rows[:size]
+        imgs = _product_images(db, page_rows)
+        next_cursor = (
+            f"{page_rows[-1].created_at.isoformat()}|{page_rows[-1].id}"
+            if (has_more and page_rows and page_rows[-1].created_at)
+            else None
+        )
+        return ok(
+            {
+                "items": [_out(o, imgs.get(o.product_id, "")) for o in page_rows],
+                "pagination": {
+                    "mode": "keyset_cursor",
+                    "size": size,
+                    "hasMore": has_more,
+                    "nextCursor": next_cursor,
+                },
+            },
+            request,
+        )
+
     total = q.count()
-    rows = q.order_by(Order.created_at.desc()).offset((page_no - 1) * size).limit(size).all()
+    rows = q.order_by(Order.created_at.desc(), Order.id.desc()).offset((page_no - 1) * size).limit(size).all()
     imgs = _product_images(db, rows)
     return ok(page([_out(o, imgs.get(o.product_id, "")) for o in rows], total, page_no, size), request)
 

@@ -6,8 +6,13 @@ Page({
   data: {
     id: '',
     product: null,
+    heroImages: [],
+    heroIndex: 0,
+    heroVideos: [],
+    mediaTab: 'image',
     reviews: { items: [], total: 0, average: 0 },
     favorited: false,
+    favAnim: false,
     qty: 1,
     totalText: '0',
     loading: true,
@@ -57,7 +62,36 @@ Page({
             .map(function (s) { return s.trim() })
             .filter(function (s) { return s.length > 0 }),
         }
-        that.setData({ loading: false, product: product, qty: 1 })
+        const showcasePosters = (p.showcasePosters || [])
+          .map(function (it) { return assetUrl(it.mediaUrl) })
+          .filter(function (u) { return Boolean(u) })
+        // 优先把 Google Flow 精品海报放前面，商品原图作为补充兜底
+        const heroImages = []
+        showcasePosters.forEach(function (u) {
+          if (heroImages.indexOf(u) === -1) heroImages.push(u)
+        })
+        if (product.image && heroImages.indexOf(product.image) === -1) {
+          heroImages.push(product.image)
+        }
+        const heroVideos = (p.showcaseVideos || [])
+          .map(function (v) {
+            return {
+              id: v.id,
+              title: v.title || 'AI 爆款讲解视频',
+              mediaUrl: assetUrl(v.mediaUrl),
+              coverUrl: assetUrl(v.coverUrl || p.image),
+            }
+          })
+          .filter(function (v) { return Boolean(v.mediaUrl) })
+
+        that.setData({
+          loading: false,
+          product: product,
+          heroImages: heroImages,
+          heroVideos: heroVideos,
+          mediaTab: heroVideos.length > 0 ? 'video' : 'image',
+          qty: 1,
+        })
         that.syncTotal()
         wx.setNavigationBarTitle({ title: p.title.slice(0, 12) })
         that.loadReviews()
@@ -99,10 +133,20 @@ Page({
     this.setData({ imageOk: false })
   },
 
-  previewImage: function () {
-    const p = this.data.product
-    if (!p || !p.image || !this.data.imageOk) return
-    wx.previewImage({ urls: [p.image], current: p.image })
+  onHeroChange: function (e) {
+    this.setData({ heroIndex: (e && e.detail && e.detail.current) || 0 })
+  },
+
+  switchMediaTab: function (e) {
+    try { wx.vibrateShort({ type: 'light' }) } catch (_) {}
+    this.setData({ mediaTab: e.currentTarget.dataset.tab || 'image', heroIndex: 0 })
+  },
+
+  previewImage: function (e) {
+    const urls = this.data.heroImages || []
+    if (!urls.length) return
+    const cur = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.url) || urls[0]
+    wx.previewImage({ urls: urls, current: cur })
   },
 
   minus: function () {
@@ -124,9 +168,11 @@ Page({
 
   toggleFavorite: function () {
     const that = this
+    try { wx.vibrateShort({ type: 'light' }) } catch (_) {}
     request('/api/shop/favorites/' + this.data.id, { method: 'POST' })
       .then(function (res) {
-        that.setData({ favorited: res.favorited })
+        that.setData({ favorited: res.favorited, favAnim: true })
+        setTimeout(function () { that.setData({ favAnim: false }) }, 380)
         wx.showToast({ title: res.favorited ? '已收藏' : '已取消收藏', icon: 'none' })
       })
       .catch(function (err) {

@@ -5,13 +5,14 @@ import json
 import logging
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Request, UploadFile
 from sqlalchemy.orm import Session
 
 from app.api.core import ApiError, ok
 from app.db import SessionLocal, get_db
 from app.models import PosterAsset, Product, Storyboard, StoryboardShot, VideoTask
 from app.schemas import (
+    ShotChatEditIn,
     ShotGeneratePosterIn,
     ShotOut,
     StoryboardDispatchPostersIn,
@@ -26,17 +27,42 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["分镜"])
 
 
+def _extract_director_bible(shots: list[StoryboardShot]) -> dict:
+    """从任意镜头的 params.continuity 中提取全片导演视觉圣经，供前端与渲染层共用。"""
+    for s in shots:
+        try:
+            p = json.loads(s.params or "{}")
+        except json.JSONDecodeError:
+            p = {}
+        c = p.get("continuity") if isinstance(p, dict) else None
+        if isinstance(c, dict) and any(
+            c.get(k) for k in ("characterAnchor", "sceneAnchor", "realismStyle", "storyArc")
+        ):
+            return {
+                "characterAnchor": str(c.get("characterAnchor") or ""),
+                "sceneAnchor": str(c.get("sceneAnchor") or ""),
+                "productAnchor": str(c.get("productAnchor") or ""),
+                "realismStyle": str(c.get("realismStyle") or ""),
+                "storyArc": str(c.get("storyArc") or ""),
+            }
+    return {}
+
+
 def _to_dict(sb: Storyboard) -> dict:
+    ordered = sorted(sb.shots, key=lambda x: x.seq)
+    clean_ref = sb.cover if (sb.cover or "").strip().startswith("/uploads/clean-ref-") else ""
     return {
         "id": sb.id,
         "product_id": sb.product_id,
         "product_title": sb.product_title,
         "cover": sb.cover,
+        "cleanRefImage": clean_ref,
         "status": sb.status,
         "ratio": sb.ratio,
         "voice": sb.voice,
         "facts": json.loads(sb.facts or "[]"),
         "notices": json.loads(sb.notices or "[]"),
+        "directorBible": _extract_director_bible(ordered),
         "shots": [
             {
                 "id": s.id,
@@ -52,7 +78,7 @@ def _to_dict(sb: Storyboard) -> dict:
                 "type": s.shot_type,
                 "params": json.loads(s.params or "{}"),
             }
-            for s in sb.shots
+            for s in ordered
         ],
     }
 
@@ -204,37 +230,74 @@ def save_storyboard(sid: str, payload: StoryboardIn, request: Request, db: Sessi
 
 
 @router.post("/storyboards/{sid}/generate")
-async def generate_storyboard(sid: str, request: Request, db: Session = Depends(get_db)):
-    """AI 重写分镜：RAG 召回爆款结构 → LLM 出分镜 → 落库 → 立即过门禁。"""
+async def generate_storyboard(
+    sid: str,
+    request: Request,
+    mode: str = "multi",
+    duration: float = 15.0,
+    style: str = "",
+    db: Session = Depends(get_db),
+):
+    """AI 生成视频剧本：支持 mode=single（5/10/15s 原生多镜头商业大片）与 mode=multi（多镜分镜）。"""
     sb = db.get(Storyboard, sid)
     if not sb:
         raise ApiError("分镜不存在", 40410, 404)
     if not llm.is_configured():
         raise ApiError(
-            "未配置 LLM_API_KEY：请在 server/.env 填写后重启（分镜生成依赖真实大模型）",
+            "未配置 LLM_API_KEY：请在 server/.env 填写后重启（剧本生成依赖真实大模型）",
             50001,
             503,
         )
 
     facts = json.loads(sb.facts or "[]")
     product = db.get(Product, sb.product_id) if sb.product_id else None
-    # 爆款结构参考：按商品标题召回，拿不到就用标题+品类的泛化查询
-    hits = rag.search(db, f"{sb.product_title} 结构 钩子 卖点", top_k=4)
+    prod_title = sb.product_title or (product.title if product else "")
+    prod_desc = (product.description if product else "") or ""
 
+    # 保留用户可能已手动上传到第 1 镜或封面的参考图
+    existing_ref = ""
+    if sb.shots:
+        first_s = sorted(sb.shots, key=lambda s: s.seq)[0]
+        if first_s.image and not first_s.image.startswith("data:"):
+            existing_ref = first_s.image
+
+    hits: list = []
     try:
-        result = await shot_writer.write_shots(
-            product_title=sb.product_title or (product.title if product else ""),
-            facts=facts,
-            hits=hits,
-            ratio=sb.ratio,
-        )
+        if (mode or "").strip().lower() == "single":
+            # 把商品参考图传给 Qwen4-Max 多模态大脑，亲眼看图写出最贴合商品的 15s 商业大片剧本
+            ref_src = existing_ref or (product.image if product and product.image else "") or (sb.cover or "")
+            ref_path = render.resolve_image(ref_src) if ref_src else None
+            ref_bytes, ref_mime = render.load_image_bytes(ref_path) if ref_path else (None, "image/jpeg")
+            result = await shot_writer.write_one_shot(
+                product_title=prod_title,
+                product_description=prod_desc,
+                facts=facts,
+                ratio=sb.ratio,
+                duration=duration,
+                style=style,
+                reference_image_bytes=ref_bytes,
+                reference_mime=ref_mime,
+            )
+        else:
+            try:
+                hits = rag.search(db, f"{prod_title} 结构 钩子 卖点", top_k=4)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("storyboard RAG search degraded: %s", exc)
+                hits = []
+            result = await shot_writer.write_shots(
+                product_title=prod_title,
+                facts=facts,
+                hits=hits,
+                ratio=sb.ratio,
+            )
     except llm.LLMNotConfigured as exc:
         raise ApiError(str(exc), 50001, 503) from exc
     except llm.LLMError as exc:
-        raise ApiError(f"分镜生成失败：{exc}", 50002, 502) from exc
+        raise ApiError(f"剧本生成失败：{exc}", 50002, 502) from exc
 
     db.query(StoryboardShot).filter(StoryboardShot.storyboard_id == sid).delete()
-    for shot in result["shots"]:
+    for idx, shot in enumerate(result["shots"]):
+        shot_img = shot["image"] or (existing_ref if idx == 0 else "")
         db.add(
             StoryboardShot(
                 id=f"sh-{uuid.uuid4().hex[:8]}",
@@ -243,7 +306,7 @@ async def generate_storyboard(sid: str, request: Request, db: Session = Depends(
                 start=shot["start"],
                 duration=shot["duration"],
                 visual=shot["visual"],
-                image=shot["image"],
+                image=shot_img,
                 narration=shot["narration"],
                 caption=shot["caption"],
                 camera=shot["camera"],
@@ -252,7 +315,7 @@ async def generate_storyboard(sid: str, request: Request, db: Session = Depends(
                 params=json.dumps(shot["params"], ensure_ascii=False),
             )
         )
-    sb.product_title = sb.product_title or (product.title if product else "")
+    sb.product_title = prod_title
     db.commit()
     db.refresh(sb)
 
@@ -260,7 +323,9 @@ async def generate_storyboard(sid: str, request: Request, db: Session = Depends(
     return ok(
         {
             **_to_dict(sb),
+            "directorBible": result.get("directorBible") or _extract_director_bible(list(sb.shots)),
             "rationale": result["rationale"],
+            "mode": mode,
             "seconds": result["seconds"],
             "citations": [{"title": h["title"], "score": h["score"]} for h in hits[:3]],
             "validate": {
@@ -391,6 +456,8 @@ def _render_task(
     use_product_image: str = "auto",
     bgm: str = "none",
     reuse_cached: bool = True,
+    chain_frames: bool = True,
+    audio_mode: str = "tts",
 ) -> None:
     db = SessionLocal()
     try:
@@ -405,6 +472,8 @@ def _render_task(
                 use_product_image=use_product_image,
                 bgm=bgm,
                 reuse_cached=reuse_cached,
+                chain_frames=chain_frames,
+                audio_mode=audio_mode,
             )
     except Exception as exc:
         logger.exception("render task failed: %s", exc)
@@ -520,6 +589,7 @@ async def generate_storyboard_shot_poster(
     prompt = (payload.prompt or "").strip()
     cam = render._normalize_camera(shot.camera)
     title = (shot.caption or shot.narration or f"第 {shot.seq} 镜海报")[:32]
+    needs_product = True
     if not prompt:
         anchor_info = await poster_planner.extract_visual_anchor(
             product_title=sb.product_title or (product.title if product else ""),
@@ -538,6 +608,7 @@ async def generate_storyboard_shot_poster(
                     "visual": shot.visual,
                     "caption": shot.caption,
                     "narration": shot.narration,
+                    "params": render._shot_params_dict(shot),
                 }
             ],
             count=1,
@@ -546,11 +617,12 @@ async def generate_storyboard_shot_poster(
         )
         prompt = specs[0]["prompt"]
         title = specs[0]["title"] or title
+        needs_product = bool(specs[0].get("needsProduct", True))
 
     ref_bytes: bytes | None = None
     ref_mime = "image/jpeg"
-    if target_provider == "google":
-        prod_img = (product.image if product else "") or sb.cover
+    if target_provider in {"dashscope", "google", "siliconflow"} and needs_product:
+        prod_img = render._resolve_product_image(db, sb)
         ref_bytes, ref_mime = render.load_image_bytes(render.resolve_image(prod_img))
 
     try:
@@ -628,6 +700,8 @@ async def generate_storyboard_shot_video(
     provider: str = "",
     model: str = "",
     use_product_image: str = "auto",
+    chain_frames: bool = True,
+    audio_mode: str = "tts",
     db: Session = Depends(get_db),
 ):
     """单镜独立 AI 生成画面：生成后自动写入 shot.params.aiVideo 缓存，便于预览与复用。"""
@@ -652,6 +726,8 @@ async def generate_storyboard_shot_video(
             provider=provider,
             model=model,
             use_product_image=use_product_image,
+            chain_frames=chain_frames,
+            audio_mode=audio_mode,
         )
     except video_gen.VideoNotConfigured as exc:
         raise ApiError(str(exc), 50003, 503) from exc
@@ -690,6 +766,146 @@ def clear_storyboard_shot_video(
     return ok({"shotId": shot.id, "params": params}, request)
 
 
+@router.post("/storyboards/{sid}/shots/{shot_id}/upload-image")
+async def upload_storyboard_shot_image(
+    sid: str,
+    shot_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    """为单个镜头上传本地实拍图/真人剧照作为首帧底图。"""
+    from io import BytesIO
+    from pathlib import Path
+    from PIL import Image
+
+    sb = db.get(Storyboard, sid)
+    if not sb:
+        raise ApiError("分镜不存在", 40410, 404)
+    shot = (
+        db.query(StoryboardShot)
+        .filter(StoryboardShot.storyboard_id == sid, StoryboardShot.id == shot_id)
+        .first()
+    )
+    if not shot:
+        raise ApiError("镜头不存在", 40412, 404)
+
+    raw = await file.read()
+    if not raw:
+        raise ApiError("图片文件为空", 40010, 400)
+    limit = settings.MAX_UPLOAD_MB * 1024 * 1024
+    if len(raw) > limit:
+        raise ApiError(f"图片超过 {settings.MAX_UPLOAD_MB}MB 上限", 40011, 400)
+
+    try:
+        probe = Image.open(BytesIO(raw))
+        probe.load()
+        fmt = (probe.format or "jpeg").lower()
+    except Exception as exc:  # noqa: BLE001
+        raise ApiError(f"无法识别图片文件：{exc}"[:200], 40012, 400) from exc
+
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in {".jpg", ".jpeg", ".png", ".webp", ".bmp"}:
+        ext = {"jpeg": ".jpg", "png": ".png", "webp": ".webp", "bmp": ".bmp"}.get(fmt, ".jpg")
+    if ext == ".jpeg":
+        ext = ".jpg"
+
+    settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"poster-shot-{uuid.uuid4().hex[:12]}{ext}"
+    (settings.UPLOAD_DIR / filename).write_bytes(raw)
+    url = f"/uploads/{filename}"
+
+    try:
+        params = json.loads(shot.params or "{}")
+        if not isinstance(params, dict):
+            params = {}
+    except json.JSONDecodeError:
+        params = {}
+    params["posterRole"] = "本地上传底图"
+    params["posterProvider"] = "upload"
+    params["posterTitle"] = (file.filename or "本地图片")[:32]
+    for key in ("aiVideo", "aiProvider", "aiModel", "useProductImage", "usedPosterI2V"):
+        params.pop(key, None)
+
+    shot.image = url
+    shot.params = json.dumps(params, ensure_ascii=False)
+    if not (sb.cover or "").strip():
+        sb.cover = url
+    db.commit()
+    db.refresh(shot)
+    return ok(
+        {"shotId": shot.id, "seq": shot.seq, "imageUrl": url, "params": params},
+        request,
+    )
+
+
+@router.post("/storyboards/{sid}/shots/{shot_id}/upload-video")
+async def upload_storyboard_shot_video(
+    sid: str,
+    shot_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    """为单个镜头上传本地实拍或外部生成的真人视频片段，整片合成自动复用并配音压字幕。"""
+    from pathlib import Path
+
+    sb = db.get(Storyboard, sid)
+    if not sb:
+        raise ApiError("分镜不存在", 40410, 404)
+    shot = (
+        db.query(StoryboardShot)
+        .filter(StoryboardShot.storyboard_id == sid, StoryboardShot.id == shot_id)
+        .first()
+    )
+    if not shot:
+        raise ApiError("镜头不存在", 40412, 404)
+
+    raw = await file.read()
+    if not raw or len(raw) < 1024:
+        raise ApiError("视频文件为空或过小", 40010, 400)
+    max_video_bytes = 100 * 1024 * 1024
+    if len(raw) > max_video_bytes:
+        raise ApiError("单镜视频不能超过 100MB", 40011, 400)
+
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in {".mp4", ".mov", ".webm", ".m4v"}:
+        raise ApiError("仅支持 MP4 / MOV / WEBM 视频格式", 40012, 400)
+
+    settings.MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"upload-shot-{uuid.uuid4().hex[:12]}{ext}"
+    (settings.MEDIA_DIR / filename).write_bytes(raw)
+    video_url = f"/media/{filename}"
+
+    try:
+        params = json.loads(shot.params or "{}")
+        if not isinstance(params, dict):
+            params = {}
+    except json.JSONDecodeError:
+        params = {}
+    params["aiVideo"] = video_url
+    params["aiProvider"] = "upload"
+    params["aiModel"] = (file.filename or "本地实拍视频")[:40]
+    params["useProductImage"] = False
+    params["usedPosterI2V"] = False
+
+    shot.params = json.dumps(params, ensure_ascii=False)
+    db.commit()
+    db.refresh(shot)
+    return ok(
+        {
+            "shotId": shot.id,
+            "seq": shot.seq,
+            "videoUrl": video_url,
+            "provider": "upload",
+            "model": params["aiModel"],
+            "bytes": len(raw),
+            "params": params,
+        },
+        request,
+    )
+
+
 @router.post("/storyboards/{sid}/render")
 def render_storyboard(
     sid: str,
@@ -701,6 +917,8 @@ def render_storyboard(
     use_product_image: str = "auto",
     bgm: str = "none",
     reuse_cached: bool = True,
+    chain_frames: bool = True,
+    audio_mode: str = "tts",
     db: Session = Depends(get_db),
 ):
     """提交出片。
@@ -770,6 +988,8 @@ def render_storyboard(
         use_product_image,
         bgm,
         reuse_cached,
+        chain_frames,
+        audio_mode,
     )
     return ok(
         {
@@ -778,7 +998,123 @@ def render_storyboard(
             "blocked": False,
             "visualMode": visual_mode,
             "videoProvider": video_provider,
+            "audioMode": audio_mode,
             "bgm": bgm,
+        },
+        request,
+    )
+
+
+@router.post("/storyboards/{sid}/shots/{shot_id}/chat-edit")
+async def chat_edit_storyboard_shot(
+    sid: str,
+    shot_id: str,
+    payload: ShotChatEditIn,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """普通人零门槛对话改镜头：输入一句大白话，AI 自动同步优化本镜画面、口播、字幕与景别。"""
+    sb = db.get(Storyboard, sid)
+    if not sb:
+        raise ApiError("分镜不存在", 40410, 404)
+    shot = next((s for s in sb.shots if s.id == shot_id), None)
+    if not shot:
+        raise ApiError("镜头不存在", 40412, 404)
+
+    instruction = (payload.instruction or "").strip()
+    if not instruction:
+        raise ApiError("请告诉我你想怎么修改这个镜头", 40045, 400)
+
+    director_bible = _extract_director_bible(list(sb.shots))
+    is_one_shot = len(sb.shots) == 1
+    reply = ""
+    if llm.is_configured():
+        if is_one_shot:
+            sys_prompt = (
+                "你是国际一线品牌 TVC 商业广告片总导演，正在帮普通商家用大白话微调一条「15秒/10秒原生多镜头商业宣传大片（音画一体，画面纯净无字幕、无额外旁白框）」。\n"
+                "请严格按用户的修改意见，保留未要求改动的好内容，重写整条一体化商业大片脚本（visual，200-480字）：包含时间戳多镜头切换、产品核心材质与真实使用动作演示，"
+                "并且**必须在各镜头中用中文双引号“...”直接写出清晰完整的中文商品讲解/口播台词**（画到哪讲到哪，严禁改成没有讲解的纯音乐哑剧，严禁要求画面出现字幕文字）。\n"
+                "绝不出现「1688」「库存」「神器」等词，绝不使用广告法极限词（最/第一/顶级/国家级）。\n"
+                '只输出标准 JSON：{"visual":"...","camera":"中景","needsProduct":true,"reply":"一句话友好汇报你帮用户改了什么"}'
+            )
+        else:
+            sys_prompt = (
+                "你是资深商业短视频导演与编剧，正在帮不懂专业剪辑术语的普通商家修改某一个分镜镜头。\n"
+                "请结合用户的一句大白话修改要求、商品名称以及全片导演视觉圣经（保持同一主角、同一实拍环境与自然电影感），"
+                "精准重写本镜头的画面描述（visual，80-160字，包含景别运镜、人物真实动作表情与商品互动、自然光影）、"
+                "第一人称自然口语口播（narration，12-26字，口语自然像朋友安利）、屏幕字幕（caption，6-14字）和景别（camera：特写/中景/全景/俯拍）。\n"
+                "绝不出现「1688」「库存」「爆款神器」等后台词，绝不使用广告法极限词（最/第一/顶级/国家级）。\n"
+                '只输出标准 JSON：{"visual":"...","narration":"...","caption":"...","camera":"中景","needsProduct":true,"reply":"一句话友好汇报你帮用户改了什么"}'
+            )
+        user_prompt = (
+            f"【商品名称】{sb.product_title or '电商商品'}\n"
+            f"【全片导演视觉圣经】{json.dumps(director_bible, ensure_ascii=False) if director_bible else '自然真实生活/办公实拍风格'}\n"
+            f"【当前{'一镜到底' if is_one_shot else f'第 {shot.seq} 镜'}原内容】\n"
+            f"- 景别：{shot.camera}\n"
+            f"- 画面：{shot.visual}\n"
+            f"- 口播：{shot.narration}\n"
+            f"- 字幕：{shot.caption}\n\n"
+            f"【用户大白话修改要求】{instruction}"
+        )
+        try:
+            if is_one_shot:
+                data, _ = await shot_writer.call_qwen_director_json(
+                    sys_prompt,
+                    user_prompt,
+                    temperature=0.55,
+                    max_tokens=1200,
+                )
+            else:
+                data = await llm.chat_json(
+                    [
+                        {"role": "system", "content": sys_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    temperature=0.5,
+                    max_tokens=1100,
+                )
+            if str(data.get("visual") or "").strip():
+                shot.visual = str(data["visual"]).strip()[:560]
+            if is_one_shot:
+                shot.narration = ""
+                shot.caption = ""
+            else:
+                if str(data.get("narration") or "").strip():
+                    shot.narration = str(data["narration"]).strip()[:150]
+                if str(data.get("caption") or "").strip():
+                    shot.caption = str(data["caption"]).strip()[:60]
+            if str(data.get("camera") or "").strip():
+                shot.camera = render._normalize_camera(str(data["camera"]))
+            reply = str(data.get("reply") or "").strip() or f"已按「{instruction[:24]}」优化剧本画面与口播"
+            # 更新连续性标记并清理旧 AI 视频缓存，避免旧视频与新指令不符
+            try:
+                p_obj = json.loads(shot.params or "{}")
+                if not isinstance(p_obj, dict):
+                    p_obj = {}
+            except json.JSONDecodeError:
+                p_obj = {}
+            if isinstance(data.get("needsProduct"), bool):
+                cont = p_obj.get("continuity") if isinstance(p_obj.get("continuity"), dict) else {}
+                cont["needsProduct"] = data["needsProduct"]
+                p_obj["continuity"] = cont
+            for k in ("aiVideo", "aiProvider", "aiModel", "useProductImage"):
+                p_obj.pop(k, None)
+            shot.params = json.dumps(p_obj, ensure_ascii=False)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("chat_edit_storyboard_shot LLM fallback: %s", exc)
+            shot.visual = f"{(shot.visual or '').strip()}；按要求调整：{instruction}"[:280]
+            reply = f"已把你的要求写入第 {shot.seq} 镜画面描述"
+    else:
+        shot.visual = f"{(shot.visual or '').strip()}；按要求调整：{instruction}"[:280]
+        reply = f"已把你的要求写入第 {shot.seq} 镜画面描述"
+
+    db.commit()
+    db.refresh(sb)
+    return ok(
+        {
+            **_to_dict(sb),
+            "editedShotId": shot.id,
+            "reply": reply,
         },
         request,
     )

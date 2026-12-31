@@ -7,12 +7,21 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, File, Request, UploadFile
+from fastapi import APIRouter, File, Query, Request, UploadFile
+from pydantic import BaseModel
 
 from app.api.core import ApiError, ok
 from app.config import settings
+from app.services import storage
 
 router = APIRouter(prefix="/uploads", tags=["上传"])
+
+
+class PresignRequestIn(BaseModel):
+    filename: str
+    contentType: str = "image/jpeg"
+    prefix: str = "uploads"
+    expiresIn: int = 600
 
 # Content-Type 不可全信（部分浏览器/系统对 .jpg 报 application/octet-stream），
 # 因此以「扩展名白名单 + 服务端能否解码」双重校验为准。
@@ -83,3 +92,47 @@ async def upload_image(request: Request, file: UploadFile = File(...)):
         },
         request,
     )
+
+
+@router.get("/storage-status")
+def get_storage_status(request: Request):
+    """查询当前对象存储后端状态（local / s3_oss）与预签名能力。"""
+    return ok(storage.storage_status(), request)
+
+
+@router.post("/presign")
+def presign_upload(payload: PresignRequestIn, request: Request):
+    """签发临时预签名直传地址（S3/OSS 返回真实 SigV4 预签名 URL，绕过 2C2G 业务机 5M 带宽）。"""
+    try:
+        info = storage.generate_presigned_put(
+            filename=payload.filename,
+            content_type=payload.contentType,
+            prefix=payload.prefix,
+            expires_seconds=payload.expiresIn,
+        )
+    except ValueError as exc:
+        raise ApiError(str(exc), 40013, 400) from exc
+    return ok(info, request)
+
+
+@router.put("/direct")
+async def direct_presigned_upload(
+    request: Request,
+    key: str = Query(...),
+    exp: int = Query(...),
+    sig: str = Query(...),
+):
+    """本地模式下与 OSS 预签名 PUT 完全同构的直传接收端点（验签 + 限大小）。"""
+    if not storage.verify_local_presign(key, exp, sig):
+        raise ApiError("预签名令牌无效或已过期", 40310, 403)
+    raw = await request.body()
+    if not raw:
+        raise ApiError("上传内容为空", 40010, 400)
+    limit = settings.MAX_UPLOAD_MB * 1024 * 1024
+    if len(raw) > limit:
+        raise ApiError(f"文件超过 {settings.MAX_UPLOAD_MB}MB 上限", 40011, 413)
+    try:
+        storage.save_local_object(key, raw)
+    except ValueError as exc:
+        raise ApiError(str(exc), 40014, 400) from exc
+    return ok({"objectKey": key, "publicUrl": f"/uploads/{key}", "size": len(raw)}, request)

@@ -1,15 +1,25 @@
-# 密钥与本地配置：绝不入库
+# 密钥、证书与本地配置：绝不入库
 .env
 .env.local
 server/.env
 server/.env.local
+server/certs/*
+!server/certs/.gitkeep
+*.pem
+*.key
+*.p12
+*.pfx
 
-# 运行时产物与日志
+# 运行时产物、检查点库、生成广告与日志
 server/data/uploads/*
 server/data/media/*
 !server/data/uploads/.gitkeep
 !server/data/media/.gitkeep
 server/data/traces/
+server/data/flow_ads/
+server/data/*.db
+server/data/*.db-shm
+server/data/*.db-wal
 server/data/_test_*.txt
 server/deploy/milvus_data/
 *.log
@@ -21,13 +31,18 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# 本地工具与调试产物
+# 本地工具、录屏视频、配音与调试产物
 .workbuddy/
 .wbapp_*.genie
 .云集严选_评论测试样本.ref/
 shots/
+video/
+配音试听/
 *.miora
-/*.mp4
+*.mp4
+*.mp3
+*.srt
+保温杯真实评论导入表.xlsx
 
 # 微信开发者工具本地私有配置（含本机路径，不应共享）
 miniprogram/project.private.config.json

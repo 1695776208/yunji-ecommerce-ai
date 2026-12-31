@@ -1,9 +1,9 @@
 <template>
   <div class="page-container">
-    <PageHeader title="AI 内容工厂" subtitle="基于爆款知识库（RAG）+ 商品图解析，一键生成多平台文案与 5 张免费商业海报并派发分镜">
+    <PageHeader title="AI 海报工厂" subtitle="Google Flow（Nano Banana 3 / 2.1）商业视觉工坊 · 一键直出 3 张大牌商品海报、对话改图与多平台种草文案">
       <template #actions>
-        <el-button :icon="VideoCamera" @click="enterStoryboard" :loading="entering">进入分镜编辑</el-button>
-        <el-button :icon="Clock" @click="historyVisible = true">生成历史</el-button>
+        <el-button type="primary" plain :icon="VideoCamera" @click="enterStoryboard" :loading="entering">去 AI 视频工厂</el-button>
+        <el-button :icon="Clock" @click="openHistory">生成历史</el-button>
       </template>
     </PageHeader>
 
@@ -98,7 +98,7 @@
                 :class="{ active: activeTab === 'posters' }"
                 @click="activeTab = 'posters'"
               >
-                免费 AI 海报组图
+                品牌宣传海报
                 <span class="seg-count">{{ posters.length }}</span>
               </button>
               <button
@@ -111,23 +111,12 @@
                 <span class="seg-count">{{ results.length }}</span>
               </button>
             </div>
-            <div v-if="activeTab === 'posters' && posters.length" style="display: flex; gap: 8px; flex-wrap: wrap">
-              <el-button
-                size="small"
-                type="primary"
-                :icon="VideoCamera"
-                :loading="dispatching"
-                @click="dispatchToStoryboardAndEdit"
-              >
-                按分镜派发到各镜头并生成视频
-              </el-button>
-            </div>
           </div>
 
-          <!-- Tab 1: 免费 AI 海报组图（默认 5 张） -->
+          <!-- Tab 1: Google Flow 商业宣传海报组图（默认 3 张） -->
           <template v-if="activeTab === 'posters'">
             <div class="poster-toolbar">
-              <el-select v-model="posterProvider" size="small" style="width: 248px">
+              <el-select v-model="posterProvider" size="small" style="width: 268px">
                 <el-option
                   v-for="p in posterProviderOptions"
                   :key="p.id"
@@ -136,71 +125,156 @@
                   :disabled="Boolean(p.disabled)"
                 />
               </el-select>
-              <el-select v-model="posterRatio" size="small" style="width: 118px">
+              <el-select v-model="posterRatio" size="small" style="width: 132px">
+                <el-option label="3:4 旗舰海报(推荐)" value="3:4" />
                 <el-option label="9:16 竖屏" value="9:16" />
                 <el-option label="1:1 方形" value="1:1" />
                 <el-option label="16:9 横屏" value="16:9" />
               </el-select>
-              <el-select v-model="posterCount" size="small" style="width: 96px">
-                <el-option :value="3" label="3 张" />
-                <el-option :value="5" label="5 张(推荐)" />
+              <el-select v-model="posterCount" size="small" style="width: 102px">
+                <el-option :value="3" label="3 张(推荐)" />
+                <el-option :value="5" label="5 张" />
                 <el-option :value="6" label="6 张" />
               </el-select>
               <el-input
                 v-model="posterStyle"
                 size="small"
                 clearable
-                placeholder="可选风格，如：清爽极简 / 暖光露营"
-                style="flex: 1; min-width: 150px"
+                placeholder="可选品牌美学偏好，如：暗调石材 / 暖阳桌面 / 工艺微距（留空自动定制）"
+                style="flex: 1; min-width: 180px"
               />
               <el-checkbox
-                v-if="!selectedPosterProvider?.supportsReferenceImage"
-                v-model="lockRealShots"
+                v-model="ecommerceLayout"
                 size="small"
                 border
                 style="margin-right: 0"
               >
-                实拍锁同款 (#2/#3)
+                一步直出大牌中文排版
               </el-checkbox>
-              <el-tag v-else size="small" type="success" effect="light">已启用参考图锁同款</el-tag>
+              <el-tag v-if="selectedPosterProvider?.supportsReferenceImage" size="small" type="success" effect="light">参考图高保真锁实物</el-tag>
               <el-button
                 type="primary"
                 size="small"
+                :icon="MagicStick"
+                :loading="planningDrafts"
+                :disabled="posterGenerating"
+                @click="planPosterDrafts"
+              >
+                {{ planningDrafts ? 'AI 看图策划中…' : `① AI 策划 ${posterCount} 条提示词` }}
+              </el-button>
+              <el-button
+                v-if="posterDrafts.length"
+                type="success"
+                size="small"
                 :icon="Picture"
                 :loading="posterGenerating"
-                @click="startGeneratePosters"
+                @click="startGeneratePosters(posterDrafts)"
               >
-                {{ posterGenerating ? `生成中 ${posterProgress}%` : `生成 ${posterCount} 张免费海报` }}
+                {{ posterGenerating ? `出图中 ${posterProgress}%` : `② 确认并出全部 ${posterDrafts.length} 张图` }}
               </el-button>
             </div>
 
             <div class="notice notice-info" style="margin-bottom: 14px; font-size: 12.5px">
               <span>
-                当前已接入 <strong>{{ selectedPosterProvider?.name || '智谱 CogView-3-Flash（免费）' }}</strong>：
-                先用免费视觉模型提取商品外观特征，再生成 {{ posterCount }} 张风格统一、无乱码文字的商业海报图；
-                随后可一键按分镜派发给不同镜头，用免费 <strong>CogVideoX</strong> 图生视频或极速运镜出片。
+                <strong>Google Flow 商业海报工作流（Nano Banana 3 / 2.1 · 参考图锁实物）</strong>：
+                当前出图引擎为 <strong>{{ selectedPosterProvider?.name || 'Google Flow · Nano Banana 3' }}</strong>，
+                每款商品推荐生成 3 张差异化 3:4 商业海报（旗舰主视觉 / 生活场景 / 工艺材质细节），支持「对话改图」与「一键同步小程序」。
               </span>
+            </div>
+
+            <!-- 策划出的提示词草案审阅区（支持先改词、单张试跑或整批出图） -->
+            <div v-if="posterDrafts.length" class="draft-panel">
+              <div class="flex-between" style="margin-bottom: 10px; gap: 8px; flex-wrap: wrap">
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+                  <strong style="font-size: 13.5px">待确认的海报提示词草案</strong>
+                  <el-tag size="small" type="primary" effect="light">策划模型：{{ draftPlannerModel || 'qwen4-max' }}</el-tag>
+                </div>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap">
+                  <el-button size="small" plain :loading="planningDrafts" :disabled="posterGenerating" @click="planPosterDrafts">
+                    换一批提示词
+                  </el-button>
+                  <el-button size="small" type="success" :icon="Picture" :loading="posterGenerating" @click="startGeneratePosters(posterDrafts)">
+                    确认全部 {{ posterDrafts.length }} 条并出图
+                  </el-button>
+                  <el-button size="small" link type="info" :disabled="posterGenerating" @click="posterDrafts = []">
+                    清空草案
+                  </el-button>
+                </div>
+              </div>
+
+              <div class="draft-list">
+                <div v-for="(d, di) in posterDrafts" :key="di" class="draft-item">
+                  <div class="flex-between" style="margin-bottom: 6px; gap: 8px; flex-wrap: wrap">
+                    <div style="display: flex; align-items: center; gap: 6px; flex: 1; min-width: 220px">
+                      <span class="poster-role-tag">#{{ d.seq }} · {{ d.role }}</span>
+                      <span class="poster-cam-tag">{{ d.camera }}</span>
+                      <el-input v-model="d.title" size="small" style="max-width: 210px" placeholder="海报主标题" />
+                    </div>
+                    <div style="display: flex; gap: 6px">
+                      <el-button
+                        size="small"
+                        type="primary"
+                        plain
+                        :loading="posterGenerating"
+                        @click="startGeneratePosters([d])"
+                      >
+                        单张试出
+                      </el-button>
+                      <el-button
+                        size="small"
+                        link
+                        type="danger"
+                        :disabled="posterGenerating"
+                        @click="posterDrafts.splice(di, 1)"
+                      >
+                        移除
+                      </el-button>
+                    </div>
+                  </div>
+                  <el-input
+                    v-model="d.prompt"
+                    type="textarea"
+                    :rows="3"
+                    size="small"
+                    placeholder="可直接修改这条提示词，确认后再点右侧出图"
+                  />
+                </div>
+              </div>
             </div>
 
             <div v-if="posterGenerating" class="poster-progress-box">
               <div class="flex-between" style="margin-bottom: 6px; font-size: 12.5px">
-                <strong>{{ posterNote || '正在免费生成商业海报…' }}</strong>
+                <strong>{{ posterNote || '正在调用 Google Flow 生成商业海报…' }}</strong>
                 <span class="muted">{{ posterProgress }}%</span>
               </div>
               <el-progress :percentage="posterProgress" :show-text="false" />
             </div>
 
-            <div v-if="storyMeta.storyTheme || storyMeta.subjectLock" class="story-lock-box">
+            <div v-if="storyMeta.storyTheme || storyMeta.subjectLock || storyMeta.productInsights.length" class="story-lock-box">
+              <div v-if="storyMeta.productInsights.length" class="story-lock-row">
+                <span class="story-lock-badge tone-rag">优势洞察</span>
+                <div class="rag-chip-list">
+                  <el-tag
+                    v-for="(ins, ii) in storyMeta.productInsights"
+                    :key="ii"
+                    size="small"
+                    type="success"
+                    effect="plain"
+                  >
+                    {{ ins }}
+                  </el-tag>
+                </div>
+              </div>
               <div v-if="storyMeta.storyTheme" class="story-lock-row">
-                <span class="story-lock-badge">故事主线</span>
+                <span class="story-lock-badge">品牌主张</span>
                 <strong>{{ storyMeta.storyTheme }}</strong>
               </div>
               <div v-if="storyMeta.subjectLock" class="story-lock-row">
-                <span class="story-lock-badge tone-sub">外观锁定</span>
+                <span class="story-lock-badge tone-sub">实物锁定</span>
                 <span class="muted">{{ storyMeta.subjectLock }}</span>
               </div>
               <div v-if="storyMeta.styleBible" class="story-lock-row">
-                <span class="story-lock-badge tone-style">统一影调</span>
+                <span class="story-lock-badge tone-style">美术定位</span>
                 <span class="muted">{{ storyMeta.styleBible }}</span>
               </div>
             </div>
@@ -217,13 +291,35 @@
                       preview-teleported
                       style="width: 100%; height: 100%"
                     />
-                    <span class="poster-seq">#{{ p.seq }} · {{ p.role }}</span>
-                    <span class="poster-cam">{{ p.camera }}</span>
                   </div>
                   <div class="poster-body">
+                    <div class="poster-role-line">
+                      <span class="poster-role-tag">#{{ p.seq }} · {{ p.role }}</span>
+                      <span class="poster-cam-tag">{{ p.camera }}</span>
+                    </div>
                     <div class="poster-title" :title="p.title">{{ p.title }}</div>
                     <div class="poster-meta" :title="p.prompt">{{ p.provider }}/{{ p.model }} · {{ p.ratio }}</div>
                     <div class="poster-actions">
+                      <el-button
+                        link
+                        type="success"
+                        size="small"
+                        :loading="publishingPosterId === p.id"
+                        :disabled="posterGenerating"
+                        @click="openPublishPosterDialog(p)"
+                      >
+                        {{ publishedPosterIds.has(p.id) ? '已同步小程序' : '同步小程序' }}
+                      </el-button>
+                      <el-button
+                        link
+                        type="primary"
+                        size="small"
+                        :loading="regeneratingPosterId === p.id"
+                        :disabled="posterGenerating"
+                        @click="openPromptDialog(p)"
+                      >
+                        对话改图
+                      </el-button>
                       <el-button
                         link
                         type="primary"
@@ -233,16 +329,6 @@
                         @click="regenerateOnePoster(p, false)"
                       >
                         重画
-                      </el-button>
-                      <el-button
-                        link
-                        type="success"
-                        size="small"
-                        :loading="regeneratingPosterId === p.id"
-                        :disabled="posterGenerating"
-                        @click="regenerateOnePoster(p, true)"
-                      >
-                        实拍
                       </el-button>
                       <a :href="p.imageUrl" :download="`poster-${p.seq}.jpg`" target="_blank" class="poster-link">下载</a>
                       <el-button
@@ -269,17 +355,128 @@
               />
             </div>
 
-            <div v-else-if="!posterGenerating" class="ready-state" style="min-height: 360px">
+            <div v-else-if="!posterGenerating && !posterDrafts.length" class="ready-state" style="min-height: 320px">
               <div class="ready-icon"><el-icon :size="34"><Picture /></el-icon></div>
-              <div style="font-size: 16px; font-weight: 700; margin-top: 14px">一键生成 5 张免费电商海报</div>
+              <div style="font-size: 16px; font-weight: 700; margin-top: 14px">AI 策划提示词，一键直出 {{ posterCount }} 张品牌海报</div>
               <p class="muted" style="max-width: 460px">
-                为「{{ selectedProduct.title }}」批量生成首图钩子、主体高光、细节特写、使用场景、氛围收尾 5 张商业海报，
-                点击上方按钮即可零费用出图并派发到分镜各镜头。
+                先调用多模态视觉模型看商品图策划 {{ posterCount }} 套商业视觉方案，
+                审核微调满意后交给 <strong>Google Flow（Nano Banana 3）</strong> 直出大牌海报，并一键同步到微信小程序。
               </p>
-              <el-button type="primary" :icon="Picture" style="margin-top: 8px" @click="startGeneratePosters">
-                立即生成 {{ posterCount }} 张免费海报
+              <el-button type="primary" :icon="MagicStick" :loading="planningDrafts" style="margin-top: 8px" @click="planPosterDrafts">
+                ① AI 策划 {{ posterCount }} 条设计提示词
               </el-button>
             </div>
+
+            <el-dialog v-model="publishDialogVisible" title="一键同步爆款海报到微信小程序" width="480px">
+              <div v-if="publishTargetPoster" style="display: flex; gap: 14px; align-items: center; margin-bottom: 16px">
+                <el-image
+                  :src="publishTargetPoster.imageUrl"
+                  style="width: 72px; height: 92px; border-radius: 10px; flex: none"
+                  fit="cover"
+                />
+                <div style="min-width: 0">
+                  <div style="font-weight: 650; font-size: 14px">{{ publishTargetPoster.title || publishTargetPoster.role }}</div>
+                  <div class="muted" style="font-size: 12px; margin-top: 4px">
+                    关联商品：{{ selectedProduct?.title || '未绑定商品' }}
+                  </div>
+                </div>
+              </div>
+              <el-form label-position="top">
+                <el-form-item label="展示位置（可多选）">
+                  <el-checkbox-group v-model="publishPlacements">
+                    <el-checkbox value="home_feed">小程序首页「爆款种草」橱窗</el-checkbox>
+                    <el-checkbox value="product_gallery">商品详情页顶部海报轮播</el-checkbox>
+                  </el-checkbox-group>
+                </el-form-item>
+                <el-form-item>
+                  <el-checkbox v-model="publishSetCover">同时将此海报设为商品主图（立即更新列表封面）</el-checkbox>
+                </el-form-item>
+              </el-form>
+              <template #footer>
+                <el-button @click="publishDialogVisible = false">取消</el-button>
+                <el-button
+                  type="primary"
+                  :loading="Boolean(publishingPosterId)"
+                  @click="confirmPublishPoster"
+                >
+                  立即同步到小程序
+                </el-button>
+              </template>
+            </el-dialog>
+
+            <el-dialog v-model="promptDialogVisible" title="像聊天一样改这张海报" width="620px">
+              <div v-if="editingPromptPoster" style="display: flex; gap: 14px; margin-bottom: 14px; align-items: flex-start">
+                <img
+                  :src="editingPromptPoster.imageUrl"
+                  alt="当前海报"
+                  style="width: 112px; border-radius: 8px; border: 1px solid var(--border); flex: none"
+                />
+                <div style="flex: 1; min-width: 0">
+                  <div style="font-weight: 600; font-size: 13.5px; margin-bottom: 4px">
+                    #{{ editingPromptPoster.seq }} · {{ editingPromptPoster.role }} · {{ editingPromptPoster.title }}
+                  </div>
+                  <div class="muted" style="font-size: 12px; line-height: 1.5; margin-bottom: 8px">
+                    直接用大白话告诉 AI 哪里不对，会保留你满意的部分只改你说的地方（类似 Nano Banana 对话改图）。
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; gap: 6px">
+                    <el-tag
+                      v-for="q in POSTER_QUICK_EDITS"
+                      :key="q"
+                      size="small"
+                      effect="plain"
+                      style="cursor: pointer"
+                      @click="chatEditInstruction = q"
+                    >
+                      {{ q }}
+                    </el-tag>
+                  </div>
+                </div>
+              </div>
+
+              <el-input
+                v-model="chatEditInstruction"
+                type="textarea"
+                :rows="3"
+                placeholder="例如：把标题文字改成深棕色纯色不要描边；副标题加上「透气冰丝面料 · 午休不压手臂」；背景柔和简洁一点"
+              />
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px">
+                <el-checkbox v-model="chatEditFromProduct" size="small">
+                  大改场景（退回商品原图重画，而非基于当前这张微调）
+                </el-checkbox>
+                <el-button link size="small" @click="showAdvancedPrompt = !showAdvancedPrompt">
+                  {{ showAdvancedPrompt ? '收起底层提示词' : '高级：查看/手改底层提示词' }}
+                </el-button>
+              </div>
+
+              <div v-if="showAdvancedPrompt" style="margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border)">
+                <div class="muted" style="font-size: 12px; margin-bottom: 6px">底层生图提示词（可直接修改并点击右侧「按底层提示词重画」）</div>
+                <el-input
+                  v-model="editingPromptText"
+                  type="textarea"
+                  :rows="5"
+                  placeholder="底层商业设计提示词"
+                />
+              </div>
+
+              <template #footer>
+                <el-button @click="promptDialogVisible = false">取消</el-button>
+                <el-button
+                  v-if="showAdvancedPrompt"
+                  plain
+                  :loading="Boolean(editingPromptPoster && regeneratingPosterId === editingPromptPoster.id)"
+                  @click="submitCustomPromptRegenerate"
+                >
+                  按底层提示词重画
+                </el-button>
+                <el-button
+                  type="primary"
+                  :loading="Boolean(editingPromptPoster && regeneratingPosterId === editingPromptPoster.id)"
+                  @click="submitChatEditPoster"
+                >
+                  AI 按我说的改这张图
+                </el-button>
+              </template>
+            </el-dialog>
           </template>
 
           <!-- Tab 2: 多平台文案 -->
@@ -292,7 +489,7 @@
               <div class="flow-steps">
                 <span>① RAG 召回爆款片段</span>
                 <span>② 平台化 Prompt 编辑</span>
-                <span>③ 生成文案 / 5张免费海报 / 视频</span>
+                <span>③ 生成文案 / Flow 3张海报 / 口播视频</span>
               </div>
             </div>
           </template>
@@ -370,64 +567,54 @@
       />
     </el-dialog>
 
-    <!-- 生成历史 -->
-    <el-drawer v-model="historyVisible" title="生成历史" size="460px">
-      <!-- 26 条里同名商品会重复多次，不分类根本找不到「逐镜 AI」那一条 -->
-      <div class="history-filter">
-        <el-radio-group v-model="modeFilter" size="small">
-          <el-radio-button value="all">全部</el-radio-button>
-          <el-radio-button value="ai">逐镜 AI</el-radio-button>
-          <el-radio-button value="image">图片动效</el-radio-button>
-        </el-radio-group>
-        <span class="muted" style="font-size: 12px">{{ filteredTasks.length }} 条</span>
-      </div>
+    <!-- 生成历史抽屉（仅保留 Google Flow 精品成片） -->
+    <el-drawer v-model="historyVisible" title="生成历史（Google Flow 成片）" size="460px">
       <div v-for="task in pagedHistoryTasks" :key="task.id" class="history-item">
         <div style="display: flex; gap: 12px">
-          <el-image :src="task.cover" style="width: 62px; height: 62px; border-radius: 6px" fit="cover" />
-          <div style="flex: 1">
+          <el-image :src="task.cover" style="width: 62px; height: 82px; border-radius: 8px; flex: none" fit="cover" />
+          <div style="flex: 1; min-width: 0">
             <div style="font-weight: 600; font-size: 13px">{{ task.productTitle }}</div>
             <div class="muted" style="font-size: 12px; margin: 4px 0">
-              {{ task.createdAt }} · {{ task.duration }}s · {{ task.id }}
+              {{ task.createdAt }} · {{ task.duration }}s
             </div>
             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
               <el-tag
                 :type="task.status === '已完成' ? 'success' : task.status === '失败' ? 'danger' : 'warning'"
                 size="small"
               >{{ task.status }}</el-tag>
-              <el-tag v-if="task.renderMode === 'ai'" type="warning" size="small" effect="dark">逐镜 AI</el-tag>
-              <el-tag v-else-if="task.renderMode === 'image'" size="small" effect="plain">图片动效</el-tag>
+              <el-tag type="primary" size="small" effect="light">Google Flow</el-tag>
             </div>
           </div>
         </div>
         <div style="display: flex; gap: 12px; margin-top: 8px">
           <el-button v-if="task.output" link type="primary" size="small" @click="playVideo(task)">播放成片</el-button>
-          <el-button link type="primary" size="small" @click="$router.push('/storyboard/' + (task.storyboardId || task.id))">查看 / 编辑分镜</el-button>
+          <el-button link type="primary" size="small" @click="$router.push('/storyboard/' + (task.storyboardId || task.id))">在视频工厂打开</el-button>
         </div>
       </div>
       <TablePager
-        v-if="filteredTasks.length > historyPageSize"
+        v-if="tasks.length > historyPageSize"
         v-model:page="historyPage"
         v-model:pageSize="historyPageSize"
-        :total="filteredTasks.length"
+        :total="tasks.length"
         :page-sizes="[6, 12, 24]"
         compact
         label="条记录"
       />
-      <el-empty v-if="!filteredTasks.length" description="这个分类下还没有出片记录" :image-size="80" />
+      <el-empty v-if="!tasks.length" description="暂无历史成片记录" :image-size="80" />
     </el-drawer>
 
     <!-- 成片播放 -->
-    <el-dialog v-model="playerVisible" :title="playing?.productTitle || '成片'" width="420px" destroy-on-close>
+    <el-dialog v-model="playerVisible" :title="playing?.productTitle || '成片预览'" width="360px" destroy-on-close>
       <video
         v-if="playing?.output"
         :src="playing.output"
         controls
         autoplay
         playsinline
-        style="width: 100%; background: #000; border-radius: 8px"
+        style="width: 100%; aspect-ratio: 9 / 16; background: #000; border-radius: 12px; object-fit: cover"
       />
       <div class="muted" style="font-size: 12px; margin-top: 8px">
-        {{ playing?.id }} · {{ playing?.createdAt }} · {{ playing?.duration }}s
+        {{ playing?.createdAt }} · {{ playing?.duration }}s
         <a v-if="playing?.output" :href="playing.output" target="_blank" style="margin-left: 8px">下载 MP4</a>
       </div>
     </el-dialog>
@@ -484,52 +671,101 @@ interface AnalysisResult {
 
 const DEFAULT_POSTER_PROVIDERS: PosterProviderInfo[] = [
   {
-    id: 'zhipu',
-    name: '智谱 CogView-3-Flash（免费推荐）',
-    model: 'cogview-3-flash',
+    id: 'google_flow',
+    name: 'Google Flow · Nano Banana 3（旗舰推荐 · 参考图锁实物）',
+    model: 'nano3',
     configured: true,
-    free: true,
-    supportsReferenceImage: false,
+    free: false,
+    supportsReferenceImage: true,
     reason: '',
-    note: '智谱免费生图，国内直连无需充值',
+    note: '调用 Google Flow（Nano Banana 3 / 2.1）直出 3:4 商业宣传海报，支持参考图锁实物与高清中文排版',
   },
   {
-    id: 'google',
-    name: 'Google Nano Banana 2.1（需绑定结算）',
-    model: 'gemini-nano-banana-2.1',
+    id: 'dashscope',
+    name: '阿里云千问 Qwen-Image-2.0（按量计费 · 参考图锁实物）',
+    model: 'qwen-image-2.0',
     configured: false,
     free: false,
     supportsReferenceImage: true,
-    reason: 'Google Free Tier 配额为 0',
-    note: '绑定海外结算后可用',
+    reason: '需要千问账户余额',
+    note: '传入商品实拍图保持同款外观并替换为商业摄影场景',
+  },
+  {
+    id: 'modelscope',
+    name: '魔搭社区 Qwen-Image-Edit（参考图锁实物）',
+    model: 'Qwen/Qwen-Image-Edit',
+    configured: false,
+    free: false,
+    supportsReferenceImage: true,
+    reason: '请配置魔搭社区令牌',
+    note: '魔搭社区 Qwen-Image-Edit 图像编辑通道',
+  },
+  {
+    id: 'siliconflow',
+    name: '硅基流动 Qwen-Image-Edit（参考图锁实物）',
+    model: 'Qwen/Qwen-Image-Edit',
+    configured: false,
+    free: false,
+    supportsReferenceImage: true,
+    reason: '请配置硅基流动 Key',
+    note: '参考商品实拍图编辑同款外观',
   },
 ]
 
 const activeTab = ref<'posters' | 'copy'>('posters')
 const posterCap = ref<PosterCapability | null>(null)
-const posterProvider = ref<string>('zhipu')
-const posterRatio = ref<string>('9:16')
-const posterCount = ref<number>(5)
+const posterProvider = ref<string>('google_flow')
+const posterRatio = ref<string>('3:4')
+const posterCount = ref<number>(3)
 const posterStyle = ref<string>('')
 const posters = ref<PosterAsset[]>([])
 const posterGenerating = ref(false)
+const planningDrafts = ref(false)
+const draftPlannerModel = ref('')
+const posterDrafts = ref<Array<{
+  seq: number
+  role: string
+  camera: string
+  title: string
+  prompt: string
+  nativeTypography?: boolean
+  needsProduct?: boolean
+}>>([])
 const lockRealShots = ref(false)
+const ecommerceLayout = ref(true)
+const promptDialogVisible = ref(false)
+const editingPromptPoster = ref<PosterAsset | null>(null)
+const editingPromptText = ref('')
+const chatEditInstruction = ref('')
+const chatEditFromProduct = ref(false)
+const showAdvancedPrompt = ref(false)
+const POSTER_QUICK_EDITS = [
+  '把文字改成深炭灰纯色扁平字体，去掉描边和阴影，更清晰高级',
+  '保留商品外观不变，换成真实女生自然使用的电影感温暖场景',
+  '顶部文字区域背景弄得更干净柔和，不要杂乱条纹，留白更高级',
+  '底部补充展示产品的核心材质、结构与使用体验卖点，介绍更全面',
+]
 const posterProgress = ref(0)
 const posterNote = ref('')
-const storyMeta = ref<{ storyTheme: string; subjectLock: string; styleBible: string }>({
+const storyMeta = ref<{
+  storyTheme: string
+  subjectLock: string
+  styleBible: string
+  productInsights: string[]
+}>({
   storyTheme: '',
   subjectLock: '',
   styleBible: '',
+  productInsights: [],
 })
 const regeneratingPosterId = ref('')
 const dispatching = ref(false)
 const posterPage = ref(1)
-const posterPageSize = ref(5)
+const posterPageSize = ref(6)
 const pickerKeyword = ref('')
 const pickerPage = ref(1)
 const pickerPageSize = ref(8)
-const historyPage = ref(1)
-const historyPageSize = ref(6)
+const flowProductIds = ref<string[]>([])
 
 const posterProviderOptions = computed(() =>
   posterCap.value?.providers?.length ? posterCap.value.providers : DEFAULT_POSTER_PROVIDERS,
@@ -545,6 +781,29 @@ const pagedPosters = computed(() => {
 
 const products = ref<Product[]>([])
 const tasks = ref<VideoTask[]>([])
+const historyVisible = ref(false)
+const historyPage = ref(1)
+const historyPageSize = ref(6)
+const playerVisible = ref(false)
+const playing = ref<VideoTask | null>(null)
+const pagedHistoryTasks = computed(() => {
+  const start = (historyPage.value - 1) * historyPageSize.value
+  return tasks.value.slice(start, start + historyPageSize.value)
+})
+async function openHistory() {
+  historyVisible.value = true
+  if (IS_MOCK) return
+  try {
+    const t = await api<never>('/video-tasks')
+    tasks.value = adaptVideoTasks(t)
+  } catch {
+    // ignore
+  }
+}
+function playVideo(t: VideoTask) {
+  playing.value = t
+  playerVisible.value = true
+}
 const selectedProduct = ref<Product>(mockProducts[0])
 const picked = ref<string[]>(['小红书', '抖音'])
 const analyzing = ref(false)
@@ -557,25 +816,7 @@ const resultReady = ref(false)
 const progress = ref(0)
 const hits = ref(4)
 const pickerVisible = ref(false)
-const historyVisible = ref(false)
-const modeFilter = ref<'all' | 'ai' | 'image'>('all')
-const playerVisible = ref(false)
-const playing = ref<VideoTask | null>(null)
-function playVideo(t: VideoTask) {
-  playing.value = t
-  playerVisible.value = true
-}
 const results = ref<ResultItem[]>([])
-
-/** 历史列表按画面来源筛：全部 / 逐镜 AI / 图片动效 */
-const filteredTasks = computed(() =>
-  modeFilter.value === 'all' ? tasks.value : tasks.value.filter((t) => t.renderMode === modeFilter.value)
-)
-
-const pagedHistoryTasks = computed(() => {
-  const start = (historyPage.value - 1) * historyPageSize.value
-  return filteredTasks.value.slice(start, start + historyPageSize.value)
-})
 
 const filteredPickerProducts = computed(() => {
   const kw = pickerKeyword.value.trim().toLowerCase()
@@ -588,7 +829,6 @@ const pagedPickerProducts = computed(() => {
   return filteredPickerProducts.value.slice(start, start + pickerPageSize.value)
 })
 
-watch(modeFilter, () => { historyPage.value = 1 })
 watch(pickerKeyword, () => { pickerPage.value = 1 })
 
 const platforms = [
@@ -604,7 +844,13 @@ async function loadPosterCapability() {
   try {
     const cap = await api<PosterCapability>('/posters/capability')
     posterCap.value = cap
-    if (cap.provider) posterProvider.value = cap.provider
+    const flow = cap.providers?.find((p) => p.id === 'google_flow' && p.configured)
+    const dash = cap.providers?.find((p) => p.id === 'dashscope' && p.configured)
+    const firstReady = cap.providers?.find((p) => p.configured)
+    if (flow) posterProvider.value = 'google_flow'
+    else if (dash) posterProvider.value = 'dashscope'
+    else if (firstReady) posterProvider.value = firstReady.id
+    else if (cap.provider) posterProvider.value = cap.provider
   } catch {
     // 能力探测失败不影响主流程
   }
@@ -616,7 +862,7 @@ async function loadProductPosters(productId?: string) {
     return
   }
   try {
-    const list = await api<PosterAsset[]>(`/posters?product_id=${encodeURIComponent(productId)}&limit=20`)
+    const list = await api<PosterAsset[]>(`/posters?product_id=${encodeURIComponent(productId)}&poster_only=true&limit=20`)
     posters.value = list || []
   } catch {
     posters.value = []
@@ -632,12 +878,37 @@ onMounted(async () => {
   await loadPosterCapability()
   const p = await api<never>('/products?size=200')
   products.value = adaptProducts(p)
+
+  try {
+    const t = await api<never>('/video-tasks')
+    tasks.value = adaptVideoTasks(t)
+  } catch {
+    tasks.value = []
+  }
+
+  // 自动识别已生成 Google Flow 海报的商品，默认优先展示有 Flow 样片的商品
+  try {
+    const allPosters = await api<PosterAsset[]>('/posters?poster_only=true&limit=60')
+    const seen = new Set<string>()
+    const featuredIds: string[] = []
+    for (const item of allPosters || []) {
+      if (item.productId && !seen.has(item.productId)) {
+        seen.add(item.productId)
+        featuredIds.push(item.productId)
+      }
+    }
+    flowProductIds.value = featuredIds
+  } catch {
+    flowProductIds.value = []
+  }
+
   if (products.value.length) {
-    selectedProduct.value = products.value[0]
+    const firstFeatured = flowProductIds.value
+      .map((id) => products.value.find((item) => item.id === id))
+      .find((item): item is Product => Boolean(item))
+    selectedProduct.value = firstFeatured || products.value[0]
     await loadProductPosters(selectedProduct.value.id)
   }
-  const t = await api<never>('/video-tasks')
-  tasks.value = adaptVideoTasks(t)
 })
 
 function togglePlatform(name: string) {
@@ -646,13 +917,14 @@ function togglePlatform(name: string) {
 function pickProduct(row: Product) {
   selectedProduct.value = row
   pickerVisible.value = false
-  storyMeta.value = { storyTheme: '', subjectLock: '', styleBible: '' }
+  storyMeta.value = { storyTheme: '', subjectLock: '', styleBible: '', productInsights: [] }
+  posterDrafts.value = []
   loadProductPosters(row.id)
 }
 
-async function startGeneratePosters() {
+async function planPosterDrafts() {
   if (IS_MOCK) {
-    ElMessage.info('Mock 模式：请连接真实后端以免费生成商业海报')
+    ElMessage.info('Mock 模式：请连接真实后端调用 Qwen4-Max 生成设计提示词')
     return
   }
   if (!selectedProduct.value?.id) {
@@ -660,9 +932,76 @@ async function startGeneratePosters() {
     return
   }
   activeTab.value = 'posters'
+  planningDrafts.value = true
+  try {
+    const res = await api<{
+      plannerModel?: string
+      storyTheme?: string
+      subjectLock?: string
+      styleBible?: string
+      productInsights?: string[]
+      drafts?: Array<{
+        seq: number
+        role: string
+        camera: string
+        title: string
+        prompt: string
+        nativeTypography?: boolean
+        needsProduct?: boolean
+      }>
+    }>('/posters/plan', {
+      method: 'POST',
+      timeoutMs: 90_000,
+      retries: 0,
+      body: JSON.stringify({
+        productId: selectedProduct.value.id,
+        referenceImage: uploadUrl.value || '',
+        count: posterCount.value,
+        ratio: posterRatio.value,
+        style: posterStyle.value.trim(),
+        ecommerceLayout: ecommerceLayout.value,
+      }),
+    })
+    draftPlannerModel.value = res.plannerModel || 'qwen4-max'
+    posterDrafts.value = res.drafts || []
+    storyMeta.value = {
+      storyTheme: res.storyTheme || '',
+      subjectLock: res.subjectLock || '',
+      styleBible: res.styleBible || '',
+      productInsights: res.productInsights || [],
+    }
+    ElMessage.success(`已由 ${draftPlannerModel.value} 策划生成 ${posterDrafts.value.length} 条设计提示词，请审阅或微调后出图`)
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    planningDrafts.value = false
+  }
+}
+
+async function startGeneratePosters(customList?: Array<{
+  seq: number
+  role: string
+  camera: string
+  title: string
+  prompt: string
+  nativeTypography?: boolean
+  needsProduct?: boolean
+}>) {
+  if (IS_MOCK) {
+    ElMessage.info('Mock 模式：请连接真实后端以生成商业海报')
+    return
+  }
+  if (!selectedProduct.value?.id) {
+    ElMessage.warning('请先选择一个商品')
+    return
+  }
+  const specsToRun = Array.isArray(customList) && customList.length ? customList : []
+  activeTab.value = 'posters'
   posterGenerating.value = true
   posterProgress.value = 5
-  posterNote.value = '正在提交免费海报生成任务…'
+  posterNote.value = specsToRun.length
+    ? `正在按你确认的 ${specsToRun.length} 条提示词提交生图任务…`
+    : '正在提交海报生成任务…'
   try {
     const { taskId } = await api<{ taskId: string }>('/posters/generate', {
       method: 'POST',
@@ -670,15 +1009,19 @@ async function startGeneratePosters() {
       body: JSON.stringify({
         productId: selectedProduct.value.id,
         referenceImage: uploadUrl.value || '',
-        count: posterCount.value,
+        count: specsToRun.length || posterCount.value,
         ratio: posterRatio.value,
         provider: posterProvider.value,
         style: posterStyle.value.trim(),
         autoDispatch: false,
         lockRealShots: selectedPosterProvider.value?.supportsReferenceImage ? false : lockRealShots.value,
+        ecommerceLayout: ecommerceLayout.value,
+        customSpecs: specsToRun,
       }),
     })
-    storyMeta.value = { storyTheme: '', subjectLock: '', styleBible: '' }
+    if (!specsToRun.length) {
+      storyMeta.value = { storyTheme: '', subjectLock: '', styleBible: '', productInsights: [] }
+    }
     for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, 2000))
       const t = await api<{
@@ -689,15 +1032,17 @@ async function startGeneratePosters() {
         storyTheme?: string
         subjectLock?: string
         styleBible?: string
+        productInsights?: string[]
         posters: PosterAsset[]
       }>(`/posters/tasks/${taskId}`)
       posterProgress.value = t.progress || posterProgress.value
       posterNote.value = t.note || posterNote.value
-      if (t.storyTheme || t.subjectLock || t.styleBible) {
+      if (t.storyTheme || t.subjectLock || t.styleBible || t.productInsights?.length) {
         storyMeta.value = {
           storyTheme: t.storyTheme || storyMeta.value.storyTheme,
           subjectLock: t.subjectLock || storyMeta.value.subjectLock,
           styleBible: t.styleBible || storyMeta.value.styleBible,
+          productInsights: t.productInsights?.length ? t.productInsights : storyMeta.value.productInsights,
         }
       }
       if (t.posters?.length) {
@@ -706,7 +1051,7 @@ async function startGeneratePosters() {
       if (t.status === '已完成') {
         posterProgress.value = 100
         if (t.error) ElMessage.warning(t.error)
-        else ElMessage.success(t.note || `已免费生成 ${posters.value.length} 张海报`)
+        else ElMessage.success(t.note || `已生成 ${posters.value.length} 张商业海报`)
         await loadProductPosters(selectedProduct.value.id)
         return
       }
@@ -722,26 +1067,82 @@ async function startGeneratePosters() {
   }
 }
 
-async function regenerateOnePoster(p: PosterAsset, useRealPhoto = false) {
+function openPromptDialog(p: PosterAsset) {
+  editingPromptPoster.value = p
+  editingPromptText.value = p.prompt || ''
+  chatEditInstruction.value = ''
+  chatEditFromProduct.value = false
+  showAdvancedPrompt.value = false
+  promptDialogVisible.value = true
+}
+
+async function submitChatEditPoster() {
+  if (IS_MOCK || !editingPromptPoster.value) return
+  const target = editingPromptPoster.value
+  const inst = chatEditInstruction.value.trim()
+  if (!inst) {
+    ElMessage.warning('请先说一句你想怎么修改这张图')
+    return
+  }
+  regeneratingPosterId.value = target.id
+  try {
+    const res = await api<{ poster: PosterAsset; message?: string }>(`/posters/${target.id}/chat-edit`, {
+      method: 'POST',
+      timeoutMs: 120_000,
+      retries: 0,
+      body: JSON.stringify({
+        instruction: inst,
+        ratio: posterRatio.value,
+        provider: posterProvider.value,
+        useOriginalProduct: chatEditFromProduct.value,
+      }),
+    })
+    posters.value = posters.value.map((item) => (item.id === target.id ? res.poster : item))
+    editingPromptPoster.value = res.poster
+    editingPromptText.value = res.poster.prompt || ''
+    chatEditInstruction.value = ''
+    ElMessage.success(res.message || '已按你的话完成改图')
+    promptDialogVisible.value = false
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    regeneratingPosterId.value = ''
+  }
+}
+
+async function submitCustomPromptRegenerate() {
+  if (!editingPromptPoster.value) return
+  const target = editingPromptPoster.value
+  const custom = editingPromptText.value.trim()
+  if (!custom) {
+    ElMessage.warning('提示词不能为空')
+    return
+  }
+  await regenerateOnePoster(target, false, custom)
+  promptDialogVisible.value = false
+}
+
+async function regenerateOnePoster(p: PosterAsset, useRealPhoto = false, customPrompt = '') {
   if (IS_MOCK) return
   regeneratingPosterId.value = p.id
   try {
     const res = await api<{ poster: PosterAsset; syncedShots: number }>(`/posters/${p.id}/regenerate`, {
       method: 'POST',
-      timeoutMs: 90_000,
+      timeoutMs: 120_000,
       retries: 0,
       body: JSON.stringify({
+        prompt: customPrompt,
         ratio: posterRatio.value,
         provider: posterProvider.value,
         syncShots: true,
         useRealPhoto,
-        referenceImage: useRealPhoto ? (uploadUrl.value || '') : '',
+        referenceImage: uploadUrl.value || '',
       }),
     })
     const idx = posters.value.findIndex((item) => item.id === p.id)
     if (idx >= 0) posters.value[idx] = res.poster
     ElMessage.success(
-      `第 ${p.seq} 张海报已${useRealPhoto ? '替换为实拍精修图' : '重新免费生成'}${res.syncedShots ? `，并同步更新 ${res.syncedShots} 个分镜镜头` : ''}`,
+      `第 ${p.seq} 张海报已${useRealPhoto ? '替换为实拍精修图' : '重新生成'}${res.syncedShots ? `，并同步更新 ${res.syncedShots} 个分镜镜头` : ''}`,
     )
   } catch (e) {
     ElMessage.error((e as Error).message)
@@ -767,7 +1168,7 @@ async function dispatchToStoryboardAndEdit() {
     return
   }
   if (!posters.value.length) {
-    ElMessage.warning('请先生成免费海报')
+    ElMessage.warning('请先生成商业海报')
     return
   }
   dispatching.value = true
@@ -790,7 +1191,7 @@ async function dispatchToStoryboardAndEdit() {
         }),
       })
       const matched = disp.dispatched?.matched ?? 0
-      ElMessage.success(`已将 ${batchPosters.length} 张免费海报智能派发到 ${matched} 个分镜镜头`)
+      ElMessage.success(`已将 ${batchPosters.length} 张海报智能派发到 ${matched} 个分镜镜头`)
       router.push('/storyboard/' + sb.id)
     } else {
       ElMessage.info('该商品尚无分镜脚本：进入分镜后点「AI 重新生成分镜」，即可一键派发这批海报')
@@ -800,6 +1201,53 @@ async function dispatchToStoryboardAndEdit() {
     ElMessage.error('派发分镜失败：' + (e as Error).message)
   } finally {
     dispatching.value = false
+  }
+}
+
+// 一键同步爆款海报到微信小程序
+const publishDialogVisible = ref(false)
+const publishTargetPoster = ref<PosterAsset | null>(null)
+const publishPlacements = ref<string[]>(['home_feed', 'product_gallery'])
+const publishSetCover = ref(false)
+const publishingPosterId = ref('')
+const publishedPosterIds = ref<Set<string>>(new Set())
+
+function openPublishPosterDialog(p: PosterAsset) {
+  publishTargetPoster.value = p
+  publishPlacements.value = ['home_feed', 'product_gallery']
+  publishSetCover.value = false
+  publishDialogVisible.value = true
+}
+
+async function confirmPublishPoster() {
+  const p = publishTargetPoster.value
+  if (!p) return
+  if (!publishPlacements.value.length) {
+    ElMessage.warning('请至少选择一个小程序展示位')
+    return
+  }
+  publishingPosterId.value = p.id
+  try {
+    const res = await api<{ message?: string; productCoverUpdated?: boolean }>('/showcase/publish', {
+      method: 'POST',
+      body: JSON.stringify({
+        mediaType: 'poster',
+        sourceId: p.id,
+        productId: p.productId || selectedProduct.value?.id || '',
+        title: p.title || p.role || 'AI 爆款海报',
+        mediaUrl: p.imageUrl,
+        coverUrl: p.imageUrl,
+        placements: publishPlacements.value,
+        setAsProductCover: publishSetCover.value,
+      }),
+    })
+    publishedPosterIds.value = new Set([...publishedPosterIds.value, p.id])
+    publishDialogVisible.value = false
+    ElMessage.success(res.message || '已一键同步到微信小程序')
+  } catch (e) {
+    ElMessage.error('同步小程序失败：' + (e as Error).message)
+  } finally {
+    publishingPosterId.value = ''
   }
 }
 
@@ -940,22 +1388,52 @@ async function startGenerate() {
 .flex-between { display: flex; justify-content: space-between; align-items: center; }
 .poster-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .poster-progress-box { background: #f6f8ff; border: 1px solid var(--brand-100); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; }
-.poster-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
-@media (max-width: 1280px) { .poster-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.story-lock-box { background: #f8faff; border: 1px solid #dbe6ff; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; display: grid; gap: 5px; font-size: 12px; line-height: 1.5; }
+.poster-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 1100px) { .poster-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.flow-showcase-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 12px; padding: 8px 10px; border-radius: 12px;
+  background: var(--brand-50); border: 1px solid var(--border);
+}
+.flow-showcase-label {
+  font-size: 11.5px; font-weight: 700; color: var(--brand); letter-spacing: 0.02em; margin-right: 4px;
+}
+.flow-chip {
+  display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px 4px 5px;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--surface-solid);
+  color: var(--text); font-size: 12px; cursor: pointer; max-width: 210px;
+  transition: all 0.18s ease;
+}
+.flow-chip:hover { border-color: var(--brand); transform: translateY(-1px); }
+.flow-chip.active {
+  background: var(--brand); color: #fff; border-color: var(--brand);
+  box-shadow: 0 6px 16px -6px rgba(47, 107, 255, 0.5);
+}
+.flow-chip-thumb { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; flex: none; }
+.flow-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.story-lock-box { background: var(--brand-50); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; display: grid; gap: 5px; font-size: 12px; line-height: 1.5; }
 .story-lock-row { display: flex; align-items: flex-start; gap: 8px; }
 .story-lock-badge { flex: none; background: #2f6bff; color: #fff; font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 5px; margin-top: 1px; }
 .story-lock-badge.tone-sub { background: #0f766e; }
 .story-lock-badge.tone-style { background: #7c3aed; }
-.poster-card { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: #fff; transition: transform 0.15s ease, box-shadow 0.15s ease; }
-.poster-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-card); }
+.story-lock-badge.tone-rag { background: #d97706; }
+.rag-chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.draft-panel { background: var(--brand-50); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+.draft-list { display: grid; gap: 10px; }
+.draft-item { background: var(--surface-solid); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+.poster-card { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--surface-solid); transition: transform 0.2s ease, box-shadow 0.2s ease; }
+.poster-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-card); }
 .poster-img-wrap { position: relative; width: 100%; background: #0f1424; overflow: hidden; }
+.poster-img-wrap.ratio-3-4 { aspect-ratio: 3 / 4; }
 .poster-img-wrap.ratio-9-16 { aspect-ratio: 9 / 14; }
 .poster-img-wrap.ratio-1-1 { aspect-ratio: 1 / 1; }
 .poster-img-wrap.ratio-16-9 { aspect-ratio: 16 / 10; }
 .poster-seq { position: absolute; left: 6px; top: 6px; background: rgba(15, 20, 36, 0.72); color: #fff; font-size: 11px; padding: 2px 7px; border-radius: 6px; backdrop-filter: blur(4px); }
 .poster-cam { position: absolute; right: 6px; top: 6px; background: rgba(47, 107, 255, 0.86); color: #fff; font-size: 10.5px; padding: 2px 6px; border-radius: 6px; }
 .poster-body { padding: 8px 10px; }
+.poster-role-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+.poster-role-tag { font-size: 10.5px; color: #39415e; background: #f1f4fb; padding: 1px 6px; border-radius: 5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.poster-cam-tag { flex: none; font-size: 10px; color: #2f6bff; background: #eef3ff; padding: 1px 5px; border-radius: 4px; }
 .poster-title { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .poster-meta { font-size: 11px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .poster-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; border-top: 1px solid var(--border); padding-top: 4px; }

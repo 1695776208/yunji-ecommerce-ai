@@ -17,7 +17,7 @@
             :key="item.path"
             :to="item.path"
             class="nav-item"
-            :class="{ active: route.path === item.path }"
+            :class="{ active: route.path === item.path || (item.path === '/storyboard' && route.path.startsWith('/storyboard')) }"
           >
             <el-icon class="nav-icon"><component :is="item.icon" /></el-icon>
             <span class="nav-text">{{ item.title }}</span>
@@ -40,6 +40,15 @@
         </div>
         <div class="header-right">
           <span class="today">{{ todayText }}</span>
+          <button
+            type="button"
+            class="glass-theme-btn"
+            :title="glassTheme === 'dark' ? '切换极光浅色玻璃' : '切换深空液态玻璃'"
+            @click="toggleGlassTheme"
+          >
+            <span class="theme-orb" :class="glassTheme" />
+            <span>{{ glassTheme === 'dark' ? '深空液态玻璃' : '极光磨砂玻璃' }}</span>
+          </button>
           <span class="env-tag">
             <span class="env-dot" :class="{ off: !online }" />
             {{ online ? '云集 AI 引擎在线' : '后端离线' }}
@@ -55,9 +64,11 @@
       </el-header>
       <el-main class="content">
         <router-view v-slot="{ Component }">
-          <keep-alive :max="6">
-            <component :is="Component" :key="route.path" />
-          </keep-alive>
+          <transition name="glass-route" mode="out-in">
+            <keep-alive :max="6">
+              <component :is="Component" :key="route.path" />
+            </keep-alive>
+          </transition>
         </router-view>
       </el-main>
     </el-container>
@@ -72,6 +83,19 @@ import { api, IS_MOCK } from '@/api/client'
 
 const route = useRoute()
 const online = ref(true)
+const glassTheme = ref<'light' | 'dark'>(
+  (localStorage.getItem('yunji_glass_theme') as 'light' | 'dark') === 'dark' ? 'dark' : 'light',
+)
+
+function applyGlassTheme(mode: 'light' | 'dark') {
+  document.documentElement.setAttribute('data-theme', mode)
+  localStorage.setItem('yunji_glass_theme', mode)
+}
+
+function toggleGlassTheme() {
+  glassTheme.value = glassTheme.value === 'dark' ? 'light' : 'dark'
+  applyGlassTheme(glassTheme.value)
+}
 
 const allRoutes = computed(() =>
   router
@@ -79,17 +103,17 @@ const allRoutes = computed(() =>
     .find((r) => r.path === '/')!
     .children!.filter((r) => r.meta && !r.meta.hidden)
     .map((r) => ({
-      path: `/${r.path}`,
+      path: `/${r.path.replace(/\/:.*$/, '')}`,
       title: r.meta!.title as string,
       icon: r.meta!.icon as string,
     })),
 )
 
-// 菜单分组：按运营动线排，找功能不用在整个列表里扫
+// 菜单分组：按运营动线排，把 AI 海报工厂与 AI 视频工厂独立并列
 const GROUP_MAP: { name: string; paths: string[] }[] = [
   { name: '经营概览', paths: ['/dashboard', '/inventory'] },
   { name: '商品与订单', paths: ['/products', '/orders'] },
-  { name: 'AI 增长', paths: ['/content', '/knowledge', '/service', '/agent-monitor'] },
+  { name: 'AI 增长', paths: ['/content', '/storyboard', '/knowledge', '/service', '/agent-monitor'] },
 ]
 
 const groups = computed(() =>
@@ -106,6 +130,7 @@ const todayText = computed(() => {
 })
 
 onMounted(async () => {
+  applyGlassTheme(glassTheme.value)
   if (IS_MOCK) {
     online.value = false
     return
@@ -120,12 +145,57 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.layout { height: 100vh; background: var(--bg); }
+.layout {
+  position: relative;
+  height: 100vh;
+  background: var(--glass-canvas);
+  overflow: hidden;
+}
 
-/* ---------------- 侧栏：浅色，跟参考后台一致 ---------------- */
+/* 柔和极光环境光源，为磨砂玻璃提供真实通透的折射层次 */
+.layout::before,
+.layout::after {
+  content: '';
+  position: fixed;
+  pointer-events: none;
+  z-index: 0;
+  border-radius: 50%;
+  filter: blur(84px);
+  opacity: var(--orb-opacity);
+  animation: orbFloat 18s ease-in-out infinite alternate;
+}
+
+.layout::before {
+  width: 520px;
+  height: 520px;
+  top: -140px;
+  left: 140px;
+  background: radial-gradient(circle, rgba(59, 130, 246, 0.34), rgba(99, 102, 241, 0.08) 65%, transparent);
+}
+
+.layout::after {
+  width: 480px;
+  height: 480px;
+  right: -90px;
+  bottom: -140px;
+  background: radial-gradient(circle, rgba(14, 165, 233, 0.28), rgba(168, 85, 247, 0.12) 65%, transparent);
+  animation-delay: -9s;
+}
+
+@keyframes orbFloat {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(28px, 18px, 0) scale(1.07); }
+}
+
+/* ---------------- 侧栏：液态磨砂玻璃 ---------------- */
 .aside {
-  background: #fff;
-  border-right: 1px solid var(--border);
+  position: relative;
+  z-index: 2;
+  background: var(--glass-aside);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  border-right: 1px solid var(--glass-border);
+  box-shadow: inset -1px 0 0 var(--glass-highlight);
   display: flex;
   flex-direction: column;
 }
@@ -135,16 +205,19 @@ onMounted(async () => {
 .brand-logo {
   width: 38px;
   height: 38px;
-  border-radius: 11px;
-  background: linear-gradient(135deg, #5b8cff, #2f6bff);
+  border-radius: 12px;
+  background: linear-gradient(135deg, #3b82f6, #1d4ed8);
   display: grid;
   place-items: center;
   color: #fff;
   font-weight: 700;
   font-size: 17px;
-  box-shadow: 0 4px 10px -2px rgba(47, 107, 255, 0.45);
+  box-shadow: 0 8px 20px -4px rgba(37, 99, 235, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.42);
   flex: none;
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
+
+.brand:hover .brand-logo { transform: scale(1.05) rotate(-2deg); }
 
 .brand-name { font-weight: 720; font-size: 15.5px; color: var(--text); letter-spacing: -0.2px; }
 .brand-sub { color: var(--muted); font-size: 11.5px; margin-top: 3px; }
@@ -155,9 +228,9 @@ onMounted(async () => {
 
 .nav-group-title {
   font-size: 11px;
-  color: #a4abbd;
+  color: var(--muted);
   font-weight: 600;
-  letter-spacing: 0.8px;
+  letter-spacing: 0.7px;
   padding: 10px 10px 6px;
 }
 
@@ -168,36 +241,38 @@ onMounted(async () => {
   gap: 10px;
   height: 42px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: 12px;
+  border: 1px solid transparent;
   color: var(--text-2);
   text-decoration: none;
   font-size: 13.5px;
-  margin-bottom: 3px;
-  transition: background 0.16s ease, color 0.16s ease, transform 0.16s ease;
+  margin-bottom: 4px;
+  transition:
+    background 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.2s ease,
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s ease;
 }
 
-.nav-item:hover { background: #f4f7fc; color: var(--brand); }
+.nav-item:hover {
+  background: var(--glass-hover);
+  border-color: var(--glass-border);
+  color: var(--brand);
+  transform: translateX(2px);
+}
 
 .nav-item.active {
-  background: linear-gradient(90deg, var(--brand-50), rgba(239, 246, 255, 0.45));
+  background: var(--glass-active-bg);
+  border-color: var(--glass-active-border);
   color: var(--brand);
-  font-weight: 620;
-}
-
-.nav-item.active::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 9px;
-  bottom: 9px;
-  width: 3.5px;
-  border-radius: 0 4px 4px 0;
-  background: var(--brand);
+  font-weight: 630;
+  box-shadow: 0 6px 16px -8px rgba(37, 99, 235, 0.28), inset 0 1px 0 var(--glass-highlight);
 }
 
 .nav-item.active .nav-icon { color: var(--brand); }
 
-.nav-icon { font-size: 17px; color: #98a1b8; flex: none; }
+.nav-icon { font-size: 17px; color: var(--muted); flex: none; transition: color 0.2s ease; }
 
 .nav-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -218,7 +293,7 @@ onMounted(async () => {
   padding: 12px 18px;
   color: var(--muted);
   font-size: 12px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--glass-border);
   display: flex;
   align-items: center;
   gap: 7px;
@@ -229,17 +304,21 @@ onMounted(async () => {
   height: 7px;
   border-radius: 50%;
   background: var(--success);
-  box-shadow: 0 0 0 3px rgba(18, 183, 106, 0.16);
+  box-shadow: 0 0 0 3px rgba(18, 183, 106, 0.2);
 }
 
-.dot.off { background: var(--danger); box-shadow: 0 0 0 3px rgba(240, 68, 56, 0.16); }
+.dot.off { background: var(--danger); box-shadow: 0 0 0 3px rgba(240, 68, 56, 0.2); }
 
-/* ---------------- 顶栏 ---------------- */
+/* ---------------- 主区与顶栏：悬浮磨砂 ---------------- */
+.main { position: relative; z-index: 1; background: transparent; }
+
 .header {
-  height: 62px;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: saturate(180%) blur(8px);
-  border-bottom: 1px solid var(--border);
+  height: 64px;
+  background: var(--glass-header);
+  backdrop-filter: saturate(185%) blur(20px);
+  -webkit-backdrop-filter: saturate(185%) blur(20px);
+  border-bottom: 1px solid var(--glass-border);
+  box-shadow: inset 0 -1px 0 var(--glass-highlight);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -248,23 +327,57 @@ onMounted(async () => {
 
 .crumb { font-size: 13.5px; display: flex; align-items: center; gap: 8px; }
 .crumb-root { color: var(--muted); }
-.crumb-sep { color: #d3d8e6; }
+.crumb-sep { color: var(--border-strong); }
 .crumb-cur { font-weight: 650; color: var(--text); }
 
-.header-right { display: flex; align-items: center; gap: 14px; font-size: 13px; }
+.header-right { display: flex; align-items: center; gap: 12px; font-size: 13px; }
 
 .today { color: var(--muted); }
+
+.glass-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border-strong);
+  background: var(--glass-pill);
+  backdrop-filter: blur(12px);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.glass-theme-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--brand);
+  box-shadow: 0 6px 16px -6px rgba(37, 99, 235, 0.25);
+}
+
+.theme-orb {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #38bdf8, #3b82f6);
+}
+
+.theme-orb.dark {
+  background: linear-gradient(135deg, #a78bfa, #38bdf8);
+}
 
 .env-tag {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--glass-border-strong);
   border-radius: 20px;
   padding: 4px 12px;
   color: var(--text-2);
   font-size: 12px;
-  background: #ffffff;
+  background: var(--glass-pill);
+  backdrop-filter: blur(10px);
   font-weight: 500;
 }
 
@@ -289,18 +402,29 @@ onMounted(async () => {
   place-items: center;
   font-weight: 650;
   font-size: 13px;
-  box-shadow: 0 3px 10px -2px rgba(37, 99, 235, 0.35);
+  box-shadow: 0 4px 12px -2px rgba(37, 99, 235, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
-.user-name { font-size: 13px; font-weight: 600; line-height: 1.2; }
+.user-name { font-size: 13px; font-weight: 600; line-height: 1.2; color: var(--text); }
 .user-role { font-size: 11px; color: var(--muted); margin-top: 2px; }
 
 .content {
-  background:
-    radial-gradient(ellipse 80% 340px at 50% -120px, rgba(37, 99, 235, 0.055), transparent 72%),
-    var(--bg);
+  background: transparent;
   overflow-y: auto;
   padding: 0;
 }
 .content :deep(.page-container) { padding: 24px 28px 40px; }
+
+.glass-route-enter-active,
+.glass-route-leave-active {
+  transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.glass-route-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+.glass-route-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
 </style>

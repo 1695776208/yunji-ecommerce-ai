@@ -162,6 +162,25 @@ class PosterAsset(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+class MiniProgramShowcase(Base):
+    """爆款 AI 海报/视频一键同步至微信小程序的橱窗挂载表。"""
+
+    __tablename__ = "miniprogram_showcases"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    media_type: Mapped[str] = mapped_column(String(16), default="poster", index=True)  # poster / video
+    source_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    product_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    product_title: Mapped[str] = mapped_column(String(255), default="")
+    title: Mapped[str] = mapped_column(String(128), default="")
+    media_url: Mapped[str] = mapped_column(String(512), default="")
+    cover_url: Mapped[str] = mapped_column(String(512), default="")
+    placement: Mapped[str] = mapped_column(String(32), default="home_feed", index=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=100)
+    status: Mapped[str] = mapped_column(String(16), default="已上架", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 class Order(Base):
     __tablename__ = "orders"
 

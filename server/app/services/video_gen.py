@@ -17,25 +17,48 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from io import BytesIO
 import logging
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
 import httpx
+from PIL import Image, ImageOps
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
+_GFLOW_VIDEO_LOCK = threading.Lock()
 MAX_PROMPT_CHARS_ZHIPU = 512
+MAX_PROMPT_CHARS_DASHSCOPE = 1800
 MAX_PROMPT_CHARS_GOOGLE = 2000
 MIN_VALID_BYTES = 1024  # 小于 1KB 视为下载失败 / 空文件
 
-VALID_PROVIDERS = ("google", "google_veo", "zhipu")
-VALID_ASPECT_RATIOS = ("9:16", "16:9")
+VALID_PROVIDERS = ("google_flow", "dashscope", "google", "google_veo", "zhipu")
+VALID_ASPECT_RATIOS = ("9:16", "16:9", "1:1")
 VALID_GOOGLE_RESOLUTIONS = ("360p", "720p", "1080p", "4k")
+GOOGLE_FLOW_MODELS = (
+    {"id": "omni-1.2", "label": "Google Flow · Omni 1.2 Flash（推荐 · 参考图锁实物 + 真人原生中文口播 · 3-15s）", "supportsNativeAudio": True},
+    {"id": "veo-lite", "label": "Google Flow · Veo 3.1 Lite（高清质感 + 原生配音 · 4/6/8s）", "supportsNativeAudio": True},
+)
+DASHSCOPE_MODELS = (
+    {"id": "wan2.6-i2v-flash", "label": "通义万相 2.6-I2V-Flash（极速推荐 · 约1分钟出片 · 15s多镜头+原生配音）", "supportsNativeAudio": True},
+    {"id": "wan2.7-r2v", "label": "通义万相 2.7-R2V（参考大片旗舰 · 约3-6分钟慢出 · 15s多镜头+原生配音）", "supportsNativeAudio": True},
+    {"id": "wan2.7-i2v", "label": "通义万相 2.7-I2V（首帧大片旗舰 · 约2-4分钟 · 15s多镜头+原生配音）", "supportsNativeAudio": True},
+    {"id": "wan2.6-i2v", "label": "通义万相 2.6-I2V（高清质感 · 约2-3分钟 · 15s多镜头+原生配音）", "supportsNativeAudio": True},
+    {"id": "wan2.6-r2v", "label": "通义万相 2.6-R2V（参考生视频 · 10s多镜头+原生配音）", "supportsNativeAudio": True},
+    {"id": "happywan-prime", "label": "HappyWan-Prime（高速全能参考 · 15s+大片 · 需账户余额）", "supportsNativeAudio": True},
+    {"id": "happywan", "label": "HappyWan（标准全能参考 · 15s+大片 · 需账户余额）", "supportsNativeAudio": True},
+    {"id": "wan3.0-video", "label": "通义万相 3.0-Video（旗舰参考生视频 · 需账户余额）", "supportsNativeAudio": True},
+)
 
 
 class VideoNotConfigured(RuntimeError):
@@ -61,6 +84,10 @@ def _infer_provider_from_model(model: str | None) -> str | None:
     m = (model or "").strip().lower()
     if not m:
         return None
+    if m in {"omni-1.2", "omni-1.2-flash", "veo-lite", "veo-lite-lp"} or m.startswith("google-flow/"):
+        return "google_flow"
+    if m.startswith(("wan", "happywan")):
+        return "dashscope"
     if m.startswith("gemini-"):
         return "google"
     if m.startswith("veo-"):
@@ -82,6 +109,10 @@ def resolve_provider(provider: str | None = None, model: str | None = None) -> s
 
 
 def default_model(provider: str) -> str:
+    if provider == "google_flow":
+        return settings.GFLOW_VIDEO_MODEL or "omni-1.2"
+    if provider == "dashscope":
+        return settings.DASHSCOPE_VIDEO_MODEL or "wan2.6-i2v-flash"
     if provider == "google":
         return settings.GEMINI_VIDEO_MODEL or "gemini-omni-1.2-flash"
     if provider == "google_veo":
@@ -90,6 +121,10 @@ def default_model(provider: str) -> str:
 
 
 def is_provider_configured(provider: str) -> bool:
+    if provider == "google_flow":
+        return settings.gflow_configured
+    if provider == "dashscope":
+        return settings.dashscope_video_configured
     if provider == "google":
         return settings.google_video_configured
     if provider == "google_veo":
@@ -107,6 +142,15 @@ def is_configured(provider: str | None = None) -> bool:
 
 def reason_unavailable(provider: str | None = None) -> str:
     p = resolve_provider(provider)
+    if p == "google_flow":
+        return "未检测到本机 gflow CLI：请安装 gflow-cli 并完成 Google Flow 登录"
+    if p == "dashscope":
+        if not settings.DASHSCOPE_API_KEY:
+            return (
+                "未配置阿里云百炼/千问密钥：请在 server/.env 填写 DASHSCOPE_API_KEY"
+                "（千问 AI 平台按量付费 Key），可选配 DASHSCOPE_VIDEO_MODEL 后重启"
+            )
+        return "阿里云百炼/千问视频模型未配置（请检查 server/.env 的 DASHSCOPE_VIDEO_MODEL）"
     if p in {"google", "google_veo"}:
         if not settings.gemini_api_key:
             return (
@@ -126,67 +170,54 @@ def reason_unavailable(provider: str | None = None) -> str:
 
 
 def supports_reference_image(provider: str, model: str | None = None) -> bool:
-    """强模型默认支持传商品参考图以保真商品主体；智谱免费版易乱加电商文字默认关闭。"""
+    """强模型默认支持传商品参考图以保真商品主体。"""
     p = resolve_provider(provider, model)
     m = (model or default_model(p)).lower()
-    if p in {"google", "google_veo"}:
+    if p in {"google_flow", "dashscope", "google", "google_veo"}:
         return True
     return "cogvideox-3" in m
 
 
-def recommended_concurrency(provider: str, model: str | None = None) -> int:
-    """智谱免费版严格单并发，其它付费/Google 通道按 VIDEO_CONCURRENCY 并发加速。"""
+def supports_native_audio(provider: str, model: str | None = None) -> bool:
+    """判断指定视频引擎与子模型是否支持原生人声口播/旁白与电影音效。"""
     p = resolve_provider(provider, model)
     m = (model or default_model(p)).lower()
+    if p == "dashscope":
+        return any(tag in m for tag in ("wan2.7", "wan2.6", "wan3", "happywan"))
+    if p in {"google_flow", "google", "google_veo"}:
+        return True
+    return False
+
+
+def recommended_concurrency(provider: str, model: str | None = None) -> int:
+    """Google Flow 同一 Profile 串行执行避免锁冲突，其它通道按 VIDEO_CONCURRENCY 并发。"""
+    p = resolve_provider(provider, model)
+    m = (model or default_model(p)).lower()
+    if p == "google_flow":
+        return 1
     if p == "zhipu" and "flash" in m:
         return 1
     return max(1, min(settings.VIDEO_CONCURRENCY, 4))
 
 
 def list_providers() -> list[dict[str, Any]]:
-    """供前端展示全部支持的引擎、配置状态与能力标签（免费可用项置顶，未绑结算项置灰）。"""
-    google_vid_ready = settings.google_video_configured and settings.GEMINI_BILLING_ENABLED
-    google_veo_ready = settings.google_veo_configured and settings.GEMINI_BILLING_ENABLED
-    billing_tip = "Google Free Tier 视频配额为 0；绑定结算后将 server/.env 的 GEMINI_BILLING_ENABLED 设为 true 即可开启"
+    """供前端展示的视频生成引擎：主推 Google Flow（Omni 1.2 / Veo 3.1 真人原生口播）。"""
+    flow_ready = settings.gflow_configured
     return [
         {
-            "id": "zhipu",
-            "name": "智谱 CogVideoX（免费推荐）",
-            "model": settings.VIDEO_MODEL or "cogvideox-flash",
-            "configured": settings.zhipu_video_configured,
-            "disabled": not settings.zhipu_video_configured,
-            "endpoint": settings.video_base_url,
-            "resolution": settings.VIDEO_SIZE,
-            "supportsReferenceImage": supports_reference_image("zhipu", settings.VIDEO_MODEL),
-            "recommendedConcurrency": recommended_concurrency("zhipu", settings.VIDEO_MODEL),
-            "reason": "" if settings.zhipu_video_configured else reason_unavailable("zhipu"),
-            "note": "国内直连免费视频模型；配合免费海报派发到各镜头，自动以各镜海报作首帧进行图生视频（并发 1，串行稳出）",
-        },
-        {
-            "id": "google",
-            "name": "Google Gemini Omni（未绑结算 · 暂不可用）" if not google_vid_ready else "Google Gemini Omni",
-            "model": settings.GEMINI_VIDEO_MODEL,
-            "configured": google_vid_ready,
-            "disabled": not google_vid_ready,
-            "endpoint": f"{settings.gemini_base_url}/v1beta/interactions",
-            "resolution": settings.GEMINI_VIDEO_RESOLUTION,
+            "id": "google_flow",
+            "name": "Google Flow · Omni 1.2 / Veo 3.1（推荐 · 真人原生中文口播）" if flow_ready else "Google Flow · Omni 1.2 / Veo 3.1（未就绪）",
+            "model": settings.GFLOW_VIDEO_MODEL or "omni-1.2",
+            "models": list(GOOGLE_FLOW_MODELS),
+            "configured": flow_ready,
+            "disabled": not flow_ready,
+            "endpoint": "flow.google.com (gflow CLI)",
+            "resolution": "720P",
             "supportsReferenceImage": True,
-            "recommendedConcurrency": recommended_concurrency("google"),
-            "reason": "" if google_vid_ready else (billing_tip if settings.google_video_configured else reason_unavailable("google")),
-            "note": "谷歌官方 Interactions API，支持 9:16 竖屏、参考图保真商品、3–15s 高清视频与原生音频",
-        },
-        {
-            "id": "google_veo",
-            "name": "Google Veo 3.1（未绑结算 · 暂不可用）" if not google_veo_ready else "Google Veo 3.1 (兼容网关)",
-            "model": settings.GOOGLE_VEO_MODEL,
-            "configured": google_veo_ready,
-            "disabled": not google_veo_ready,
-            "endpoint": f"{settings.gemini_base_url}/v1beta/models/{settings.GOOGLE_VEO_MODEL}:predictLongRunning",
-            "resolution": settings.GEMINI_VIDEO_RESOLUTION,
-            "supportsReferenceImage": True,
-            "recommendedConcurrency": recommended_concurrency("google_veo"),
-            "reason": "" if google_veo_ready else (billing_tip if settings.google_veo_configured else reason_unavailable("google_veo")),
-            "note": "Veo 3.1 predictLongRunning 协议，适用于 Vertex/Veo 兼容网关",
+            "supportsNativeAudio": True,
+            "recommendedConcurrency": 1,
+            "reason": "" if flow_ready else reason_unavailable("google_flow"),
+            "note": "调用 Google Flow 生成 9:16 竖屏真人实测口播宣传片，支持参考图锁死商品外观与自然中文配音",
         },
     ]
 
@@ -479,6 +510,7 @@ async def _generate_google_veo(
     model: str | None = None,
     aspect_ratio: str = "9:16",
     duration: float = 6.0,
+    enable_audio: bool = False,
 ) -> dict[str, Any]:
     if not settings.google_veo_configured:
         raise VideoNotConfigured(reason_unavailable("google_veo"))
@@ -505,6 +537,7 @@ async def _generate_google_veo(
             "aspectRatio": ratio,
             "durationSeconds": veo_sec,
             "resolution": settings.GEMINI_VIDEO_RESOLUTION or "720p",
+            **({"generateAudio": True} if enable_audio else {}),
         },
     }
 
@@ -718,6 +751,353 @@ async def _generate_zhipu(
 
 
 # ============================================================================
+# Provider 0: 阿里云百炼 / 千问 AI 平台（通义万相 Wan2.6 / Wan2.2 / Wan3.0）
+# ============================================================================
+
+def _prepare_dashscope_data_uri(image_bytes: bytes, fallback_mime: str = "image/jpeg") -> str:
+    """把本地参考图转 RGB + 长边<=1280 JPEG Data URI，兼容通义万相异步任务且避免透明底报错。"""
+    try:
+        img = Image.open(BytesIO(image_bytes))
+        img = ImageOps.exif_transpose(img)
+        if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+            rgba = img.convert("RGBA")
+            bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            bg.alpha_composite(rgba)
+            img = bg.convert("RGB")
+        else:
+            img = img.convert("RGB")
+        if max(img.size) > 1280:
+            img.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+        buf = BytesIO()
+        img.save(buf, format="JPEG", quality=90, optimize=True)
+        b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+        return f"data:image/jpeg;base64,{b64}"
+    except Exception:  # noqa: BLE001
+        b64 = base64.b64encode(image_bytes).decode("utf-8")
+        return f"data:{fallback_mime or 'image/jpeg'};base64,{b64}"
+
+
+def _dashscope_headers(async_mode: bool = False) -> dict[str, str]:
+    headers = {
+        "Authorization": f"Bearer {settings.DASHSCOPE_API_KEY}",
+        "Content-Type": "application/json",
+    }
+    if async_mode:
+        headers["X-DashScope-Async"] = "enable"
+    return headers
+
+
+def _normalize_dashscope_resolution(raw: str | None) -> str:
+    v = (raw or settings.DASHSCOPE_VIDEO_RESOLUTION or "720P").strip().upper()
+    return v if v in {"480P", "720P", "1080P"} else "720P"
+
+
+def _clamp_dashscope_duration(duration: float, model: str) -> int:
+    m = (model or "").lower()
+    try:
+        sec = int(round(float(duration or 5)))
+    except (TypeError, ValueError):
+        sec = 5
+    # wan2.7 / wan2.6-i2v* / wan3.0 均原生支持最长 15 秒商业大片；wan2.6-r2v / wan2.2 支持 5/10 秒
+    if "wan2.7" in m or "wan3" in m or "happywan" in m or ("wan2.6" in m and "r2v" not in m):
+        if sec >= 13:
+            return 15
+        if sec >= 8:
+            return 10
+        return 5
+    return 5 if sec <= 7 else 10
+
+
+def _prompt_requests_multi_shot(prompt: str) -> bool:
+    p = prompt or ""
+    return any(k in p for k in ("多镜头", "镜头1", "镜头 1", "第1个镜头", "分镜", "[0-", "【0-", "切至", "multi-shot"))
+
+
+def _build_dashscope_payload(
+    prompt: str,
+    model: str,
+    image_data_uri: str | None = None,
+    aspect_ratio: str = "9:16",
+    duration: float = 5.0,
+    enable_audio: bool = False,
+) -> dict[str, Any]:
+    """按模型世代构造百炼/千问通义万相异步任务请求体（兼容 wan2.7 / wan2.6 / wan3.0 / wan2.2）。"""
+    clean_prompt = (prompt or "").strip()[:MAX_PROMPT_CHARS_DASHSCOPE]
+    m = (model or "").strip().lower()
+    ratio = aspect_ratio if aspect_ratio in VALID_ASPECT_RATIOS else "9:16"
+    resolution = _normalize_dashscope_resolution(settings.DASHSCOPE_VIDEO_RESOLUTION)
+    dur = _clamp_dashscope_duration(duration, m)
+
+    if "wan2.7" in m:
+        # Wan2.7 世代（wan2.7-r2v / wan2.7-i2v）：使用 input.media，原生支持 15s + 自然语言时间戳多镜头（不传 shot_type）
+        input_obj: dict[str, Any] = {"prompt": clean_prompt}
+        if image_data_uri:
+            media_type = "reference_image" if "r2v" in m else "first_frame"
+            input_obj["media"] = [{"type": media_type, "url": image_data_uri}]
+        params_obj: dict[str, Any] = {
+            "resolution": resolution,
+            "duration": dur,
+            "prompt_extend": True,
+            "watermark": False,
+        }
+        if "r2v" in m:
+            params_obj["ratio"] = ratio
+        return {"model": model, "input": input_obj, "parameters": params_obj}
+
+    if "happywan" in m:
+        # HappyWan / HappyWan-Prime 全能多模态参考协议（支持 15s+ 与原生音画同步）
+        input_obj = {"prompt": clean_prompt}
+        if image_data_uri:
+            input_obj["reference_images"] = [image_data_uri]
+        params_obj = {
+            "resolution": resolution.lower(),
+            "aspect_ratio": ratio,
+            "duration": dur,
+            "generate_audio": bool(enable_audio),
+            "watermark": False,
+        }
+        return {"model": model, "input": input_obj, "parameters": params_obj}
+
+    if "wan3" in m:
+        # Wan3.0 All-in-One 参考生视频协议
+        input_obj = {"prompt": clean_prompt}
+        if image_data_uri:
+            input_obj["media"] = [{"type": "image", "url": image_data_uri}]
+        params_obj = {
+            "resolution": resolution,
+            "aspect_ratio": ratio,
+            "duration": dur,
+            "generate_audio": bool(enable_audio),
+        }
+        return {"model": model, "input": input_obj, "parameters": params_obj}
+
+    # Wan2.6 / Wan2.2 图生视频或参考生视频协议
+    input_obj = {"prompt": clean_prompt}
+    params_obj = {
+        "resolution": resolution,
+        "duration": dur,
+        "prompt_extend": True,
+        "watermark": False,
+    }
+    if image_data_uri:
+        if "r2v" in m:
+            input_obj["reference_urls"] = [image_data_uri]
+        else:
+            input_obj["img_url"] = image_data_uri
+    elif "i2v" not in m:
+        params_obj["size"] = "720*1280" if ratio == "9:16" else ("1080*1080" if ratio == "1:1" else "1280*720")
+    if "wan2.6" in m:
+        # 原生口播开关 + 多镜头商业大片自动开启 shot_type=multi（需配合 prompt_extend=true）
+        params_obj["audio"] = bool(enable_audio)
+        if dur >= 10 or _prompt_requests_multi_shot(clean_prompt):
+            params_obj["shot_type"] = "multi"
+        if "r2v" in m:
+            params_obj["size"] = "720*1280" if ratio == "9:16" else ("1080*1080" if ratio == "1:1" else "1280*720")
+    return {"model": model, "input": input_obj, "parameters": params_obj}
+
+
+def _extract_dashscope_video_url(data: dict[str, Any]) -> str:
+    output = data.get("output") if isinstance(data.get("output"), dict) else {}
+    url = str(output.get("video_url") or output.get("videoUrl") or "").strip()
+    if url:
+        return url
+    results = output.get("results")
+    if isinstance(results, list):
+        for item in results:
+            if isinstance(item, dict):
+                cand = str(item.get("url") or item.get("video_url") or "").strip()
+                if cand:
+                    return cand
+    return ""
+
+
+async def _generate_dashscope(
+    prompt: str,
+    image_bytes: bytes | None = None,
+    mime: str = "image/jpeg",
+    model: str | None = None,
+    aspect_ratio: str = "9:16",
+    duration: float = 5.0,
+    enable_audio: bool = False,
+    on_progress: Any = None,
+) -> dict[str, Any]:
+    """调用阿里云百炼 / 千问 AI 平台通义万相异步视频生成接口。"""
+    if not settings.dashscope_video_configured:
+        raise VideoNotConfigured(reason_unavailable("dashscope"))
+
+    use_model = (model or settings.DASHSCOPE_VIDEO_MODEL or "wan2.6-i2v-flash").strip()
+    data_uri = _prepare_dashscope_data_uri(image_bytes, mime) if image_bytes else None
+    payload = _build_dashscope_payload(
+        prompt,
+        model=use_model,
+        image_data_uri=data_uri,
+        aspect_ratio=aspect_ratio,
+        duration=duration,
+        enable_audio=enable_audio,
+    )
+    submit_url = f"{settings.dashscope_base_url}/services/aigc/video-generation/video-synthesis"
+
+    async with _make_client(timeout=60.0) as http:
+        resp = await http.post(submit_url, headers=_dashscope_headers(async_mode=True), json=payload)
+        if resp.status_code >= 400:
+            raise VideoGenError(
+                f"阿里云通义万相提交失败 HTTP {resp.status_code}: {resp.text[:320]}"
+            )
+        submit_data = resp.json()
+
+    output = submit_data.get("output") if isinstance(submit_data.get("output"), dict) else {}
+    task_id = str(output.get("task_id") or submit_data.get("task_id") or "").strip()
+    if not task_id:
+        raise VideoGenError(f"阿里云通义万相未返回 task_id: {str(submit_data)[:300]}")
+
+    poll_url = f"{settings.dashscope_base_url}/tasks/{task_id}"
+    # 10-15s 长视频或 wan2.7 / happywan 旗舰模型云端排队+渲染可能需 3-8 分钟，放宽超时至 600s 防中途掐断白花钱
+    is_heavy = float(duration or 5.0) >= 10.0 or any(k in use_model.lower() for k in ("wan2.7", "happywan", "wan3"))
+    timeout_sec = max(settings.VIDEO_TIMEOUT, 600.0 if is_heavy else 300.0)
+    t_start = time.monotonic()
+    deadline = t_start + timeout_sec
+    interval = max(3.0, min(settings.VIDEO_POLL_INTERVAL, 10.0))
+    poll_data: dict[str, Any] = {}
+
+    async with _make_client(timeout=60.0) as http:
+        while True:
+            resp = await http.get(poll_url, headers=_dashscope_headers(async_mode=False))
+            if resp.status_code >= 400:
+                raise VideoGenError(
+                    f"阿里云通义万相轮询失败 HTTP {resp.status_code}: {resp.text[:300]}"
+                )
+            poll_data = resp.json()
+            out = poll_data.get("output") if isinstance(poll_data.get("output"), dict) else {}
+            status = str(out.get("task_status") or "").upper()
+            if callable(on_progress):
+                try:
+                    on_progress(status or "PENDING", time.monotonic() - t_start, task_id)
+                except Exception:  # noqa: BLE001
+                    pass
+            if status == "SUCCEEDED":
+                break
+            if status in {"FAILED", "CANCELED", "CANCELLED", "UNKNOWN"}:
+                err_msg = out.get("message") or out.get("code") or poll_data.get("message") or status
+                raise VideoGenError(f"阿里云通义万相生成失败（{status}）：{str(err_msg)[:280]}")
+            if time.monotonic() > deadline:
+                raise VideoGenError(
+                    f"阿里云通义万相任务 {task_id} 超过 {int(timeout_sec)}s 仍为 {status or 'PENDING'}"
+                )
+            await asyncio.sleep(interval)
+
+    video_url = _extract_dashscope_video_url(poll_data)
+    if not video_url:
+        raise VideoGenError(f"阿里云通义万相任务成功但未返回 video_url: {str(poll_data)[:300]}")
+
+    dest = settings.MEDIA_DIR / f"gv-ds-{task_id[:8]}-{uuid.uuid4().hex[:6]}.mp4"
+    await _download_url(video_url, dest)
+    return {
+        "taskId": task_id,
+        "path": str(dest),
+        "sourceUrl": video_url,
+        "cover": "",
+        "bytes": dest.stat().st_size,
+        "provider": "dashscope",
+        "model": use_model,
+    }
+
+
+# ============================================================================
+# Provider 0: Google Flow CLI (Omni 1.2 / Veo 3.1)
+# ============================================================================
+
+def _run_gflow_video_sync(
+    prompt: str,
+    image_bytes: bytes | None,
+    use_model: str,
+    aspect_ratio: str,
+    duration: float,
+) -> dict[str, Any]:
+    if not settings.gflow_configured:
+        raise VideoNotConfigured(reason_unavailable("google_flow"))
+    clean_model = use_model.replace("google-flow/", "").strip() or "omni-1.2"
+    if clean_model not in {"omni-1.2", "omni-1.2-flash", "veo-lite", "veo-lite-lp"}:
+        clean_model = "omni-1.2"
+    ratio = aspect_ratio if aspect_ratio in {"9:16", "16:9"} else "9:16"
+    dur = int(round(duration or 8.0))
+    if clean_model.startswith("veo-"):
+        dur = 8 if dur >= 7 else (6 if dur >= 5 else 4)
+    else:
+        dur = max(3, min(15, dur))
+
+    with _GFLOW_VIDEO_LOCK, tempfile.TemporaryDirectory(prefix="gflow_vid_") as tmp:
+        tmp_dir = Path(tmp)
+        out_dir = tmp_dir / "out"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        cmd = [settings.GFLOW_BIN or "gflow", "video", "generate", prompt]
+        if image_bytes:
+            ref_file = tmp_dir / "ref.jpg"
+            ref_file.write_bytes(image_bytes)
+            cmd.extend(["--ref", str(ref_file)])
+        cmd.extend([
+            "--model", clean_model,
+            "--aspect", ratio,
+            "--duration", str(dur),
+            "--max-credits", "60",
+            "--out-dir", str(out_dir),
+            "--json",
+        ])
+        if settings.GFLOW_PROJECT_ID:
+            cmd.extend(["--project", settings.GFLOW_PROJECT_ID])
+        if settings.GFLOW_PROFILE:
+            cmd.extend(["--profile", settings.GFLOW_PROFILE])
+
+        env = os.environ.copy()
+        env["GFLOW_CLI_UPDATE_CHECK"] = "0"
+        env["PYTHONUTF8"] = "1"
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=480,
+            env=env,
+        )
+        cands = [
+            p for p in out_dir.rglob("*")
+            if p.is_file() and p.suffix.lower() in {".mp4", ".webm", ".mov"} and p.stat().st_size > MIN_VALID_BYTES
+        ]
+        if proc.returncode != 0 or not cands:
+            raise VideoGenError(
+                f"Google Flow 视频生成失败 (rc={proc.returncode}): {(proc.stderr or proc.stdout)[-320:]}"
+            )
+        cands.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        task_id = f"gflow-{uuid.uuid4().hex[:10]}"
+        dest = settings.MEDIA_DIR / f"{task_id}.mp4"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(cands[0], dest)
+        _validate_video_file(dest)
+        return {
+            "taskId": task_id,
+            "path": str(dest),
+            "sourceUrl": "",
+            "cover": "",
+            "bytes": dest.stat().st_size,
+            "provider": "google_flow",
+            "model": f"google-flow/{clean_model}",
+        }
+
+
+async def _generate_google_flow(
+    prompt: str,
+    image_bytes: bytes | None = None,
+    model: str | None = None,
+    aspect_ratio: str = "9:16",
+    duration: float = 8.0,
+) -> dict[str, Any]:
+    use_model = (model or settings.GFLOW_VIDEO_MODEL or "omni-1.2").strip()
+    return await asyncio.to_thread(
+        _run_gflow_video_sync, prompt, image_bytes, use_model, aspect_ratio, duration
+    )
+
+
+# ============================================================================
 # 统一调度入口
 # ============================================================================
 
@@ -729,9 +1109,30 @@ async def generate(
     provider: str | None = None,
     aspect_ratio: str = "9:16",
     duration: float = 5.0,
+    enable_audio: bool = False,
+    on_progress: Any = None,
 ) -> dict[str, Any]:
-    """统一生成入口：按 provider 路由到 Google Gemini / Google Veo / 智谱 CogVideoX。"""
+    """统一生成入口：按 provider 路由到 Google Flow / 阿里云通义万相 / Google Gemini / Google Veo / 智谱。"""
     target = resolve_provider(provider, model)
+    if target == "google_flow":
+        return await _generate_google_flow(
+            prompt,
+            image_bytes=image_bytes,
+            model=model,
+            aspect_ratio=aspect_ratio,
+            duration=duration,
+        )
+    if target == "dashscope":
+        return await _generate_dashscope(
+            prompt,
+            image_bytes=image_bytes,
+            mime=mime,
+            model=model,
+            aspect_ratio=aspect_ratio,
+            duration=duration,
+            enable_audio=enable_audio,
+            on_progress=on_progress,
+        )
     if target == "google":
         return await _generate_google_interactions(
             prompt,
@@ -749,6 +1150,7 @@ async def generate(
             model=model,
             aspect_ratio=aspect_ratio,
             duration=duration,
+            enable_audio=enable_audio,
         )
     return await _generate_zhipu(
         prompt,

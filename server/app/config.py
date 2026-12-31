@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -80,6 +81,22 @@ class Settings:
     AGENT_USE_LANGGRAPH = os.getenv("AGENT_USE_LANGGRAPH", "true").strip().lower() in {
         "1", "true", "yes", "on"
     }
+    POSTGRES_CHECKPOINT_URI = os.getenv("POSTGRES_CHECKPOINT_URI", "").strip()
+
+    # ---- 统一对象存储 OSS (local | s3；支持阿里云 OSS / 七牛云 Kodo / MinIO 预签名直传) ----
+    STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "local").strip().lower()
+    OSS_ENDPOINT = os.getenv("OSS_ENDPOINT", "").strip()
+    OSS_PUBLIC_BASE_URL = os.getenv("OSS_PUBLIC_BASE_URL", "").strip()
+    OSS_BUCKET = os.getenv("OSS_BUCKET", "yunji-media").strip()
+    OSS_REGION = os.getenv("OSS_REGION", "cn-shanghai").strip()
+    OSS_ACCESS_KEY = os.getenv("OSS_ACCESS_KEY", "").strip()
+    OSS_SECRET_KEY = os.getenv("OSS_SECRET_KEY", "").strip()
+
+    # ---- Redis 缓存/异步任务队列 & 微服务通信治理 ----
+    REDIS_URL = os.getenv("REDIS_URL", "").strip()
+    INTERNAL_SERVICE_SECRET = os.getenv("INTERNAL_SERVICE_SECRET", "").strip()
+    AI_SERVICE_URL = os.getenv("AI_SERVICE_URL", "").strip()
+    BIZ_SERVICE_URL = os.getenv("BIZ_SERVICE_URL", "http://127.0.0.1:3000").strip()
 
     # 人工坐席：共享口令。留空时坐席功能关闭，接口返回 503，不敞开权限。
     AGENT_PASSWORD = os.getenv("AGENT_PASSWORD", "")
@@ -99,9 +116,27 @@ class Settings:
     VISION_BASE_URL = os.getenv("VISION_BASE_URL", "")
     VISION_API_KEY = os.getenv("VISION_API_KEY", "")
 
-    # ---- 免费/多引擎海报生图通道（默认智谱 CogView-3-Flash 免费，可选硅基流动 Qwen-Image-Edit 参考图锁同款 / Google Nano Banana）----
-    # IMAGE_PROVIDER: auto | siliconflow | zhipu | google
-    IMAGE_PROVIDER = os.getenv("IMAGE_PROVIDER", "zhipu").strip().lower()
+    # ---- Google Flow CLI（Nano Banana 3 / 2.1 海报 + Omni 1.2 / Veo 3.1 真人原生口播视频）----
+    GFLOW_BIN = os.getenv("GFLOW_BIN", "gflow").strip()
+    GFLOW_PROFILE = os.getenv("GFLOW_PROFILE", "").strip()
+    GFLOW_PROJECT_ID = os.getenv("GFLOW_PROJECT_ID", "").strip()
+    GFLOW_IMAGE_MODEL = os.getenv("GFLOW_IMAGE_MODEL", "nano3").strip()
+    GFLOW_VIDEO_MODEL = os.getenv("GFLOW_VIDEO_MODEL", "omni-1.2").strip()
+
+    # ---- 多引擎海报生图通道（支持 Google Flow / 魔搭社区 / 阿里云千问 / 硅基流动）----
+    # IMAGE_PROVIDER: auto | google_flow | modelscope | dashscope | siliconflow | zhipu | google
+    IMAGE_PROVIDER = os.getenv("IMAGE_PROVIDER", "auto").strip().lower()
+    # 魔搭社区 ModelScope API-Inference（支持参考图锁实物）
+    MODELSCOPE_API_KEY = os.getenv("MODELSCOPE_API_KEY", "").strip()
+    MODELSCOPE_BASE_URL = os.getenv(
+        "MODELSCOPE_BASE_URL", "https://api-inference.modelscope.cn/v1"
+    ).strip()
+    MODELSCOPE_IMAGE_MODEL = os.getenv("MODELSCOPE_IMAGE_MODEL", "Qwen/Qwen-Image-Edit").strip()
+    MODELSCOPE_T2I_MODEL = os.getenv("MODELSCOPE_T2I_MODEL", "Qwen/Qwen-Image").strip()
+    # 阿里云千问原生图像编辑/生图（直接复用 DASHSCOPE_API_KEY + DASHSCOPE_BASE_URL，零额外配置）
+    # 千问平台最新图文一体模型：qwen-image-2.0（推荐）| qwen-image-2.0-pro | qwen-image-3.0 | wan2.7-image
+    DASHSCOPE_IMAGE_MODEL = os.getenv("DASHSCOPE_IMAGE_MODEL", "qwen-image-2.0").strip()
+    DASHSCOPE_T2I_MODEL = os.getenv("DASHSCOPE_T2I_MODEL", "qwen-image-2.0").strip()
     IMAGE_BASE_URL = os.getenv(
         "IMAGE_BASE_URL", "https://open.bigmodel.cn/api/paas/v4"
     )
@@ -115,9 +150,21 @@ class Settings:
     SILICONFLOW_IMAGE_MODEL = os.getenv("SILICONFLOW_IMAGE_MODEL", "Qwen/Qwen-Image-Edit").strip()
     SILICONFLOW_IMAGE_API_KEY = os.getenv("SILICONFLOW_IMAGE_API_KEY", "").strip()
 
-    # ---- 视频生成通道（多引擎：智谱免费 CogVideoX + Google Gemini API / Veo）----
-    # VIDEO_PROVIDER: auto（默认，优先已配置的 Google，否则智谱）| google | google_veo | zhipu
+    # ---- 视频生成通道（多引擎：阿里云百炼/千问 通义万相 + 智谱免费 CogVideoX + Google Gemini / Veo）----
+    # VIDEO_PROVIDER: auto（优先已配置的百炼通义万相，其次已绑结算 Google，否则智谱免费）| dashscope | google | google_veo | zhipu
     VIDEO_PROVIDER = os.getenv("VIDEO_PROVIDER", "auto").strip().lower()
+
+    # 阿里云百炼 / 千问 AI 平台（通义万相 Wan2.6 / Wan2.2 / Wan3.0，按量付费零大额充值门槛）
+    # 华北2（北京）千问平台按量付费地址：https://cn-beijing.maas.qianwenaiapi.com/api/v1
+    # 传统百炼地址也可填：https://dashscope.aliyuncs.com/api/v1
+    DASHSCOPE_API_KEY = os.getenv("DASHSCOPE_API_KEY", "").strip()
+    DASHSCOPE_BASE_URL = os.getenv(
+        "DASHSCOPE_BASE_URL", "https://cn-beijing.maas.qianwenaiapi.com/api/v1"
+    ).strip()
+    DASHSCOPE_VIDEO_MODEL = os.getenv("DASHSCOPE_VIDEO_MODEL", "wan2.7-r2v").strip()
+    DASHSCOPE_VIDEO_RESOLUTION = os.getenv("DASHSCOPE_VIDEO_RESOLUTION", "720P").strip()
+    # 阿里云千问新一代免费试用旗舰多模态大脑（用于看商品图写 15s 商业大片剧本与对话微调）
+    DASHSCOPE_LLM_MODEL = os.getenv("DASHSCOPE_LLM_MODEL", "qwen4-max").strip()
 
     # Google Gemini API（Interactions API：视频 gemini-omni-1.2-flash / 海报 gemini-nano-banana-2.1）
     # 未绑定结算的 Free Tier 对生图/生视频配额为 0；绑定结算后设 GEMINI_BILLING_ENABLED=true 即可启用切换
@@ -304,20 +351,48 @@ class Settings:
         return bool(self.SILICONFLOW_IMAGE_MODEL and self.siliconflow_image_api_key)
 
     @property
+    def modelscope_image_configured(self) -> bool:
+        return bool(self.MODELSCOPE_API_KEY and self.MODELSCOPE_IMAGE_MODEL)
+
+    @property
+    def dashscope_image_configured(self) -> bool:
+        return bool(self.DASHSCOPE_API_KEY and self.DASHSCOPE_IMAGE_MODEL)
+
+    @property
+    def dashscope_llm_configured(self) -> bool:
+        return bool(self.DASHSCOPE_API_KEY and self.DASHSCOPE_LLM_MODEL)
+
+    @property
+    def gflow_configured(self) -> bool:
+        return bool(shutil.which(self.GFLOW_BIN or "gflow"))
+
+    @property
     def active_image_provider(self) -> str:
-        explicit = (self.IMAGE_PROVIDER or "zhipu").strip().lower()
-        if explicit in {"zhipu", "google", "siliconflow"}:
+        explicit = (self.IMAGE_PROVIDER or "auto").strip().lower()
+        if explicit in {"google_flow", "modelscope", "dashscope", "siliconflow", "zhipu", "google"}:
             return explicit
-        if self.zhipu_image_configured:
-            return "zhipu"
+        if self.modelscope_image_configured:
+            return "modelscope"
+        if self.dashscope_image_configured:
+            return "dashscope"
         if self.siliconflow_image_configured:
             return "siliconflow"
+        if self.zhipu_image_configured:
+            return "zhipu"
         if self.google_image_configured:
             return "google"
-        return "zhipu"
+        if self.gflow_configured:
+            return "google_flow"
+        return "google_flow"
 
     @property
     def active_image_model(self) -> str:
+        if self.active_image_provider == "google_flow":
+            return self.GFLOW_IMAGE_MODEL or "nano3"
+        if self.active_image_provider == "modelscope":
+            return self.MODELSCOPE_IMAGE_MODEL
+        if self.active_image_provider == "dashscope":
+            return self.DASHSCOPE_IMAGE_MODEL
         if self.active_image_provider == "google":
             return self.GEMINI_IMAGE_MODEL
         if self.active_image_provider == "siliconflow":
@@ -326,14 +401,27 @@ class Settings:
 
     @property
     def image_configured(self) -> bool:
-        p = (self.IMAGE_PROVIDER or "zhipu").strip().lower()
+        p = (self.IMAGE_PROVIDER or "auto").strip().lower()
+        if p == "google_flow":
+            return self.gflow_configured
+        if p == "modelscope":
+            return self.modelscope_image_configured
+        if p == "dashscope":
+            return self.dashscope_image_configured
         if p == "siliconflow":
             return self.siliconflow_image_configured
         if p == "zhipu":
             return self.zhipu_image_configured
         if p == "google":
             return self.google_image_configured
-        return self.siliconflow_image_configured or self.zhipu_image_configured or self.google_image_configured
+        return (
+            self.gflow_configured
+            or self.modelscope_image_configured
+            or self.dashscope_image_configured
+            or self.siliconflow_image_configured
+            or self.zhipu_image_configured
+            or self.google_image_configured
+        )
 
     @property
     def video_base_url(self) -> str:
@@ -349,7 +437,22 @@ class Settings:
         return bool(self.VIDEO_MODEL and self.zhipu_video_api_key)
 
     @property
+    def dashscope_base_url(self) -> str:
+        raw = (self.DASHSCOPE_BASE_URL or "https://cn-beijing.maas.qianwenaiapi.com/api/v1").strip().rstrip("/")
+        if raw.endswith("/compatible-mode/v1"):
+            raw = raw[: -len("/compatible-mode/v1")] + "/api/v1"
+        elif not raw.endswith("/api/v1"):
+            raw = raw + "/api/v1"
+        return raw
+
+    @property
+    def dashscope_video_configured(self) -> bool:
+        return bool(self.DASHSCOPE_API_KEY and self.DASHSCOPE_VIDEO_MODEL)
+
+    @property
     def video_api_key(self) -> str:
+        if self.active_video_provider == "dashscope":
+            return self.DASHSCOPE_API_KEY
         if self.active_video_provider in {"google", "google_veo"}:
             return self.gemini_api_key
         return self.zhipu_video_api_key
@@ -357,17 +460,27 @@ class Settings:
     @property
     def active_video_provider(self) -> str:
         explicit = (self.VIDEO_PROVIDER or "auto").strip().lower()
-        if explicit in {"google", "google_veo", "zhipu"}:
+        if explicit in {"google_flow", "dashscope", "google", "google_veo", "zhipu"}:
             return explicit
-        if self.google_video_configured:
+        if self.dashscope_video_configured:
+            return "dashscope"
+        if self.google_video_configured and self.GEMINI_BILLING_ENABLED:
             return "google"
         if self.zhipu_video_configured:
             return "zhipu"
-        return "google"
+        if self.google_video_configured:
+            return "google"
+        if self.gflow_configured:
+            return "google_flow"
+        return "zhipu"
 
     @property
     def active_video_model(self) -> str:
         p = self.active_video_provider
+        if p == "google_flow":
+            return self.GFLOW_VIDEO_MODEL or "omni-1.2"
+        if p == "dashscope":
+            return self.DASHSCOPE_VIDEO_MODEL
         if p == "google":
             return self.GEMINI_VIDEO_MODEL
         if p == "google_veo":
@@ -377,13 +490,22 @@ class Settings:
     @property
     def video_configured(self) -> bool:
         p = (self.VIDEO_PROVIDER or "auto").strip().lower()
+        if p == "google_flow":
+            return self.gflow_configured
+        if p == "dashscope":
+            return self.dashscope_video_configured
         if p == "google":
             return self.google_video_configured
         if p == "google_veo":
             return self.google_veo_configured
         if p == "zhipu":
             return self.zhipu_video_configured
-        return self.google_video_configured or self.zhipu_video_configured
+        return (
+            self.gflow_configured
+            or self.dashscope_video_configured
+            or self.google_video_configured
+            or self.zhipu_video_configured
+        )
 
     # ---- 拼多多 ----
     @property
