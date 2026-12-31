@@ -61,6 +61,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/StoryboardEditor.vue'),
         meta: { title: 'AI 视频工厂', icon: 'VideoCamera' },
       },
+      {
+        path: 'acquisition',
+        name: 'AutoAcquisition',
+        component: () => import('@/views/AutoAcquisition.vue'),
+        meta: { title: '多平台自动获客', icon: 'Promotion' },
+      },
     ],
   },
 ]

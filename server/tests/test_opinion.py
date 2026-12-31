@@ -154,6 +154,49 @@ class OpinionImportTest(unittest.TestCase):
         self.db.commit()
         self.assertEqual(opinion.stats(self.db)["total"], 1)
 
+    def test_import_platform_leads_and_platform_tag(self):
+        from app.models import AcquisitionLead
+
+        self.db.add(
+            AcquisitionLead(
+                id="ld-dy-1",
+                platform="douyin",
+                product_id="p-1",
+                product_title="316不锈钢保温杯",
+                customer_name="抖音买家",
+                comment_text="保温效果真不错，装咖啡完全不串味",
+            )
+        )
+        self.db.add(
+            AcquisitionLead(
+                id="ld-xhs-1",
+                platform="xiaohongshu",
+                product_id="p-1",
+                product_title="316不锈钢保温杯",
+                customer_name="小红书买家",
+                comment_text="包装破损严重，杯盖都有划痕了",
+            )
+        )
+        self.db.commit()
+
+        res_dy = opinion.import_platform_leads(self.db, platform="douyin", batch="b-dy")
+        self.db.commit()
+        self.assertEqual(res_dy["imported"], 1)
+        self.assertEqual(res_dy["source"], "抖音评论")
+
+        res_all = opinion.import_platform_leads(self.db, platform="all", batch="b-all")
+        self.db.commit()
+        self.assertEqual(res_all["imported"], 1)
+        self.assertEqual(res_all["duplicated"], 1)
+
+        res_paste = opinion.import_text(self.db, "发货速度很快质量满意", "p-1", "b-ks", platform="kuaishou")
+        self.db.commit()
+        self.assertEqual(res_paste["imported"], 1)
+        self.assertEqual(res_paste["source"], "快手评论")
+
+        sources = {s["source"] for s in opinion.stats(self.db)["bySource"]}
+        self.assertEqual(sources, {"抖音评论", "小红书评论", "快手评论"})
+
 
 if __name__ == "__main__":
     unittest.main()

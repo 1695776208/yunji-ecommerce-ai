@@ -109,11 +109,11 @@ const allRoutes = computed(() =>
     })),
 )
 
-// 菜单分组：按运营动线排，把 AI 海报工厂与 AI 视频工厂独立并列
+// 菜单分组：按运营动线排，把 AI 海报工厂与 AI 视频工厂、多平台自动获客独立并列
 const GROUP_MAP: { name: string; paths: string[] }[] = [
   { name: '经营概览', paths: ['/dashboard', '/inventory'] },
   { name: '商品与订单', paths: ['/products', '/orders'] },
-  { name: 'AI 增长', paths: ['/content', '/storyboard', '/knowledge', '/service', '/agent-monitor'] },
+  { name: 'AI 增长', paths: ['/content', '/storyboard', '/acquisition', '/knowledge', '/service', '/agent-monitor'] },
 ]
 
 const groups = computed(() =>

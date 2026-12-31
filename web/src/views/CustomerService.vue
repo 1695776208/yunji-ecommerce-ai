@@ -281,15 +281,42 @@
       </el-col>
     </el-row>
 
-    <!-- 一键导入弹窗 -->
-    <el-dialog v-model="importVisible" title="一键导入真实评论" width="640px">
+    <!-- 一键导入多平台评论弹窗 -->
+    <el-dialog v-model="importVisible" title="一键导入多平台评论" width="680px">
       <el-form label-position="top">
-        <el-form-item label="评论来源">
+        <el-form-item label="评论来源（支持小程序、抖音/小红书/视频号/快手等多平台）">
           <el-radio-group v-model="importForm.source">
-            <el-radio value="excel">上传 Excel 文件</el-radio>
-            <el-radio value="reviews">小程序真实评价（库内 {{ pendingReviews }} 条）</el-radio>
-            <el-radio value="paste">粘贴外部评论（别的手机 / 平台复制来的）</el-radio>
+            <el-radio value="reviews">小程序真实评价（{{ pendingReviews }} 条）</el-radio>
+            <el-radio value="platform">多平台获客评论（{{ pendingPlatformLeads }} 条）</el-radio>
+            <el-radio value="paste">粘贴外部平台评论</el-radio>
+            <el-radio value="excel">上传 Excel 表格</el-radio>
           </el-radio-group>
+        </el-form-item>
+
+        <el-form-item v-if="importForm.source === 'platform'" label="选择同步平台">
+          <el-select v-model="importForm.platform" style="width: 100%">
+            <el-option :label="`全部平台汇总（共 ${pendingPlatformLeads} 条）`" value="all" />
+            <el-option :label="`抖音评论（${platformLeadCounts.douyin || 0} 条）`" value="douyin" />
+            <el-option :label="`小红书评论（${platformLeadCounts.xiaohongshu || 0} 条）`" value="xiaohongshu" />
+            <el-option :label="`微信视频号评论（${platformLeadCounts.video_account || 0} 条）`" value="video_account" />
+            <el-option :label="`快手评论（${platformLeadCounts.kuaishou || 0} 条）`" value="kuaishou" />
+            <el-option :label="`微信私域评论（${platformLeadCounts.wechat_private || 0} 条）`" value="wechat_private" />
+          </el-select>
+          <div class="hint">
+            直接从「多平台自动获客中心」一键同步各平台公域评论进入舆情分析，自动去重并按平台标注来源。
+          </div>
+        </el-form-item>
+
+        <el-form-item v-if="importForm.source === 'paste' || importForm.source === 'excel'" label="所属平台标签（用于舆情按渠道统计）">
+          <el-select v-model="importForm.platform" style="width: 100%">
+            <el-option label="抖音" value="douyin" />
+            <el-option label="小红书" value="xiaohongshu" />
+            <el-option label="微信视频号" value="video_account" />
+            <el-option label="快手" value="kuaishou" />
+            <el-option label="拼多多" value="pdd" />
+            <el-option label="淘宝 / 天猫" value="taobao" />
+            <el-option label="其他 / 默认来源" value="all" />
+          </el-select>
         </el-form-item>
 
         <el-form-item v-if="importForm.source === 'excel'" label="评论表格（.xlsx）">
@@ -332,8 +359,8 @@
           <el-input
             v-model="importForm.text"
             type="textarea"
-            :rows="8"
-            placeholder="支持三种写法，每行一条：&#10;保温杯保温效果很好&#10;张三｜5｜保温杯保温效果很好&#10;2分 包装破损严重"
+            :rows="7"
+            placeholder="支持多种写法，每行一条：&#10;保温杯保温效果很好&#10;张三｜5｜保温杯保温效果很好&#10;2分 包装破损严重"
           />
           <div class="hint">
             少于 4 个字的行会被跳过并计数；同一条评论重复导入只算一次，不会把统计刷大。
@@ -359,7 +386,7 @@
           :disabled="importForm.source === 'excel' && !excelFile"
           @click="submitImport"
         >
-          {{ importForm.source === 'excel' ? '上传并分析' : (importForm.source === 'reviews' ? '导入并分析' : '粘贴并分析') }}
+          {{ importForm.source === 'excel' ? '上传并分析' : importForm.source === 'reviews' ? '导入小程序评价' : importForm.source === 'platform' ? '一键同步平台评论' : '粘贴并分析' }}
         </el-button>
       </template>
     </el-dialog>
@@ -400,6 +427,8 @@ const opinion = ref<OpinionStats>({
   bySource: [],
 })
 const pendingReviews = ref(0)
+const pendingPlatformLeads = ref(0)
+const platformLeadCounts = ref<Record<string, number>>({})
 const negPage = ref(1)
 const negPageSize = ref(5)
 const pagedNegativeSamples = computed(() => {
@@ -429,7 +458,7 @@ const quickAsk = [
 
 const importVisible = ref(false)
 const importing = ref(false)
-const importForm = ref({ source: 'excel', productId: '', text: '' })
+const importForm = ref({ source: 'platform', productId: '', text: '', platform: 'all' })
 const importResult = ref<any>(null)
 const excelFile = ref<File | null>(null)
 
@@ -482,9 +511,11 @@ async function loadProducts() {
 
 async function loadOpinions() {
   if (IS_MOCK) return
-  const r = await api<OpinionStats & { pendingReviews: number }>('/ops/opinions')
+  const r = await api<OpinionStats & { pendingReviews: number; pendingPlatformLeads?: number; platformLeadCounts?: Record<string, number> }>('/ops/opinions')
   opinion.value = r
   pendingReviews.value = r.pendingReviews || 0
+  pendingPlatformLeads.value = r.pendingPlatformLeads || 0
+  platformLeadCounts.value = r.platformLeadCounts || {}
 }
 
 async function scrollBottom() {
@@ -529,7 +560,7 @@ function analyzeNegative(n: any) {
 function openImport() {
   importResult.value = null
   excelFile.value = null
-  importForm.value = { source: 'excel', productId: '', text: '' }
+  importForm.value = { source: 'platform', productId: '', text: '', platform: 'all' }
   importVisible.value = true
 }
 
@@ -559,6 +590,7 @@ async function submitImport() {
       }
       r = await uploadExcel<any>('/ops/opinions/import-excel', excelFile.value, {
         productId: importForm.value.productId || '',
+        platform: importForm.value.platform || '',
       })
     } else {
       r = await api<any>('/ops/opinions/import', {

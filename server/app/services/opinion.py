@@ -144,10 +144,35 @@ def _save(db: Session, rows: list[dict], batch: str, source: str) -> dict:
     return {"imported": imported, "duplicated": duplicated}
 
 
-def import_text(db: Session, text: str, product_id: str = "", batch: str = "") -> dict:
+PLATFORM_SOURCE_LABELS: dict[str, str] = {
+    "douyin": "抖音评论",
+    "xiaohongshu": "小红书评论",
+    "video_account": "微信视频号评论",
+    "kuaishou": "快手评论",
+    "wechat_private": "微信私域评论",
+    "pdd": "拼多多评论",
+    "taobao": "淘宝/天猫评论",
+}
+
+
+def resolve_platform_source(platform: str, default: str = "外部导入") -> str:
+    key = (platform or "").strip().lower()
+    if not key or key == "all":
+        return default
+    return PLATFORM_SOURCE_LABELS.get(key, f"{platform.strip()}评论")
+
+
+def import_text(
+    db: Session,
+    text: str,
+    product_id: str = "",
+    batch: str = "",
+    platform: str = "",
+) -> dict:
     """粘贴导入：外部平台/别的手机上复制来的真实评论。"""
     items, skipped = parse_text(text)
     title = _title_of(db, product_id)
+    source_label = resolve_platform_source(platform, default="外部导入")
     rows = [
         {
             "ref": ref_of(product_id, it["content"]),
@@ -160,8 +185,8 @@ def import_text(db: Session, text: str, product_id: str = "", batch: str = "") -
         }
         for it in items
     ]
-    res = _save(db, rows, batch, "外部导入")
-    return {**res, "parsed": len(items), "skipped": skipped, "source": "外部导入"}
+    res = _save(db, rows, batch, source_label)
+    return {**res, "parsed": len(items), "skipped": skipped, "source": source_label}
 
 
 def import_reviews(db: Session, product_id: str = "", batch: str = "") -> dict:
@@ -187,6 +212,62 @@ def import_reviews(db: Session, product_id: str = "", batch: str = "") -> dict:
         )
     res = _save(db, rows, batch, "小程序评价")
     return {**res, "parsed": len(rows), "skipped": 0, "source": "小程序评价"}
+
+
+def import_platform_leads(
+    db: Session,
+    platform: str = "all",
+    product_id: str = "",
+    batch: str = "",
+) -> dict:
+    """从多平台自动获客评论池（AcquisitionLead）一键导入抖音/小红书/视频号/快手/微信私域评论。"""
+    from app.models import AcquisitionLead
+
+    q = db.query(AcquisitionLead)
+    plat_key = (platform or "all").strip().lower()
+    if plat_key and plat_key != "all":
+        q = q.filter(AcquisitionLead.platform == plat_key)
+    if product_id:
+        q = q.filter(AcquisitionLead.product_id == product_id)
+
+    leads = q.order_by(AcquisitionLead.created_at.desc()).all()
+    by_source: dict[str, list[dict]] = {}
+    parsed = 0
+    for ld in leads:
+        content = normalize(ld.comment_text)[:MAX_CONTENT_LEN]
+        if _effective_len(content) < MIN_CONTENT_LEN:
+            continue
+        parsed += 1
+        src = resolve_platform_source(ld.platform, default="多平台评论")
+        pid = ld.product_id or ""
+        ptitle = ld.product_title or _title_of(db, pid)
+        by_source.setdefault(src, []).append(
+            {
+                "ref": f"acq:{ld.id}",
+                "productId": pid,
+                "productTitle": ptitle,
+                "nickname": (ld.customer_name or "公域访客")[:64],
+                "rating": 0,
+                "content": content,
+                "sentiment": judge(content, 0),
+            }
+        )
+
+    total_imported = 0
+    total_duplicated = 0
+    for src, src_rows in by_source.items():
+        res = _save(db, src_rows, batch, src)
+        total_imported += res["imported"]
+        total_duplicated += res["duplicated"]
+
+    source_label = "多平台评论" if plat_key in ("", "all") else resolve_platform_source(plat_key, "多平台评论")
+    return {
+        "imported": total_imported,
+        "duplicated": total_duplicated,
+        "parsed": parsed,
+        "skipped": 0,
+        "source": source_label,
+    }
 
 
 def match_product(db: Session, name: str) -> tuple[str, str]:

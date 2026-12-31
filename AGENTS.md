@@ -11,7 +11,7 @@
 | 模块 | 目录 | 本地端口 | 技术栈与说明 |
 | :--- | :--- | :--- | :--- |
 | FastAPI 后端 | `server/` | `:3000` | Python 3.11 + FastAPI + SQLAlchemy 2 (MySQL 8) + Milvus/Zilliz + LangGraph；健康检查 `GET /api/health` |
-| Vue 3 管理后台 | `web/` | `:8081` | Vue 3 + TypeScript + Vite 6 + Pinia + Element Plus + ECharts（9 个视图，含 Agent 观测看板） |
+| Vue 3 管理后台 | `web/` | `:8081` | Vue 3 + TypeScript + Vite 6 + Pinia + Element Plus + ECharts（10 个视图，含多平台自动获客中心与 Agent 观测看板） |
 | 微信小程序 | `miniprogram/` | — | 原生微信小程序（17 个页面：15 个 C 端购物页 + 2 个坐席端页），后端地址见 `miniprogram/config.js` |
 | 小程序校验工具 | `tools/mp-auto/` | — | Node 自动化页面/WXML 本地检查脚本 |
 
@@ -26,13 +26,13 @@ server/
 │   ├── microservice_ai.py       # 独立 AI Agent & 媒体编排微服务入口（X-Internal-Secret 鉴权 + BizServiceClient）
 │   ├── config.py / db.py        # 配置与数据库连接
 │   ├── bootstrap.py / migrate.py / seed_knowledge.py  # 建库初始化、联合索引与迁移、知识库种子
-│   ├── api/                     # 18 个业务路由模块（含新增 showcase.py 爆款海报/视频一键同步小程序）
+│   ├── api/                     # 19 个业务路由模块（含 showcase.py 小程序同步、acquisition.py 多平台自动获客）
 │   ├── agent/                   # LangGraph 三图编排（approval_graph 已升级 WAL 持久化 SqliteSaver Checkpointer）
 │   │   ├── customer_graph.py    # C 端客服：规则早停 -> 0.95 语义缓存 -> 混合 RAG -> 空检索拒答 -> LLM -> 合规后检
 │   │   ├── ops_agent.py         # B 端运营多工具 ReAct（支持多跳复合提问、库存/舆情/合规工具，max_steps=6 / recursion_limit=16）
 │   │   ├── approval_graph.py    # 高风险操作 interrupt() 人工审批断点（持久化 SqliteSaver，重启不丢）
 │   │   └── state.py / tools.py  # 图状态定义与工具注册
-│   ├── models/ & schemas/       # 17 张 ORM 表模型（含 miniprogram_showcases）与 Pydantic Schema
+│   ├── models/ & schemas/       # 20 张 ORM 表模型（含 miniprogram_showcases 与 acquisition_* 获客表）与 Pydantic Schema
 │   └── services/                # 核心能力层（含 storage.py OSS SigV4 预签名直传、task_queue.py 幂等异步任务状态机）：
 │       ├── llm.py / llm_trace.py        # DeepSeek 主 + 智谱 glm-4-flash 三态熔断容灾；环形缓存 + JSONL Trace
 │       ├── rag.py / vectorstore.py / embedding.py / reranker.py / semantic_cache.py
@@ -51,7 +51,7 @@ web/
 ├── vite.config.ts               # :8081，代理 /api、/uploads、/media 到 VITE_API_TARGET (默认 :3000)
 └── src/
     ├── api/                     # client.ts / adapters.ts / mock.ts
-    └── views/                   # Dashboard, ContentFactory, CustomerService, AgentMonitor,
+    └── views/                   # Dashboard, ContentFactory, CustomerService, AgentMonitor, AutoAcquisition,
                                  # Products, Inventory, Knowledge, Orders, StoryboardEditor
 ```
 

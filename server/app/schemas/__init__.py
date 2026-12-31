@@ -393,11 +393,12 @@ class OpsAskIn(BaseModel):
 
 
 class OpinionImportIn(BaseModel):
-    """评论导入：reviews=小程序真实评价，paste=粘贴外部评论文本。"""
+    """评论导入：reviews=小程序真实评价，platform=多平台获客评论池，paste=粘贴外部评论文本。"""
 
     source: str = "reviews"
     text: str = ""
     productId: str = ""
+    platform: str = "all"
 
 
 class AgentLoginIn(BaseModel):

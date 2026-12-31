@@ -33,6 +33,15 @@
                 <el-button
                   v-if="videoUrl"
                   size="small"
+                  type="warning"
+                  round
+                  @click="openVideoDispatchDialog()"
+                >
+                  {{ videoDispatched ? '已下发多平台 ✓' : '一键下发多平台获客' }}
+                </el-button>
+                <el-button
+                  v-if="videoUrl"
+                  size="small"
                   type="success"
                   round
                   :loading="publishingVideo"
@@ -391,23 +400,39 @@
         <div style="flex: 1; min-width: 0">
           <div style="font-weight: 600; font-size: 13px; margin-bottom: 4px">{{ vt.productTitle }}</div>
           <div class="muted" style="font-size: 12px; margin-bottom: 8px">Google Flow · 真人原生中文口播</div>
-          <div style="display: flex; gap: 10px">
+          <div style="display: flex; gap: 10px; align-items: center">
             <el-button link type="primary" size="small" @click="pickHistoryVideo(vt.storyboardId)">在主预览打开</el-button>
+            <el-button link type="warning" size="small" @click="openVideoDispatchDialog(vt)">一键下发获客</el-button>
             <a v-if="vt.output" :href="vt.output" target="_blank" style="font-size: 12px; color: var(--brand); text-decoration: none">下载 MP4</a>
           </div>
         </div>
       </div>
       <el-empty v-if="!flowVideoList.length" description="暂无 Flow 成片记录" :image-size="76" />
     </el-drawer>
+
+    <!-- 一键下发到多平台自动获客弹窗 -->
+    <AcquisitionDispatchDialog
+      v-model="dispatchDialogVisible"
+      media-type="video"
+      :product-id="dispatchPayload.productId"
+      :product-title="dispatchPayload.productTitle"
+      :product-price="dispatchPayload.productPrice"
+      :title="dispatchPayload.title"
+      :caption="dispatchPayload.caption"
+      :media-url="dispatchPayload.mediaUrl"
+      :cover-url="dispatchPayload.coverUrl"
+      @dispatched="videoDispatched = true"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { VideoCamera, VideoPlay, MagicStick, Picture, Upload, Clock } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
+import AcquisitionDispatchDialog from '@/components/AcquisitionDispatchDialog.vue'
 import { api, IS_MOCK, uploadFile } from '@/api/client'
 import { adaptProducts, adaptShots } from '@/api/adapters'
 import { mockProducts, mockShots } from '@/api/mock'
@@ -523,6 +548,39 @@ const renderNote = ref('')
 const videoUrl = ref('')
 const publishingVideo = ref(false)
 const videoPublished = ref(false)
+const videoDispatched = ref(false)
+const dispatchDialogVisible = ref(false)
+const dispatchPayload = reactive({
+  productId: '',
+  productTitle: '',
+  productPrice: 0,
+  title: '',
+  caption: '',
+  mediaUrl: '',
+  coverUrl: '',
+})
+
+function openVideoDispatchDialog(historyItem?: { productTitle: string; cover: string; output: string }) {
+  if (historyItem) {
+    const prod = allProducts.value.find((p) => p.title === historyItem.productTitle) || currentProduct.value
+    dispatchPayload.productId = prod?.id || boardProductId.value || ''
+    dispatchPayload.productTitle = historyItem.productTitle || boardTitle.value || '精选爆款商品'
+    dispatchPayload.productPrice = Number(prod?.price || 0)
+    dispatchPayload.title = `实拍实测！${dispatchPayload.productTitle.slice(0, 16)}，质感太惊喜了`
+    dispatchPayload.caption = `${dispatchPayload.productTitle}真人实测口播宣传片，源头仓直发支持7天无理由退换！`
+    dispatchPayload.mediaUrl = historyItem.output
+    dispatchPayload.coverUrl = historyItem.cover || effectiveRefImage.value || ''
+  } else {
+    dispatchPayload.productId = boardProductId.value || ''
+    dispatchPayload.productTitle = currentProduct.value?.title || boardTitle.value || '精选爆款商品'
+    dispatchPayload.productPrice = Number(currentProduct.value?.price || 0)
+    dispatchPayload.title = `实拍实测！${dispatchPayload.productTitle.slice(0, 16)}，看完直接种草`
+    dispatchPayload.caption = (scriptVisual.value || '').trim().slice(0, 220) || `${dispatchPayload.productTitle}真人实测口播宣传片，源头直发性价比拉满！`
+    dispatchPayload.mediaUrl = videoUrl.value
+    dispatchPayload.coverUrl = cleanRefUrl.value || effectiveRefImage.value || ''
+  }
+  dispatchDialogVisible.value = true
+}
 
 async function publishVideoToMiniProgram() {
   if (!videoUrl.value) return

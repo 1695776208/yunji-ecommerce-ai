@@ -541,10 +541,27 @@ async def ops_agent_ask(payload: OpsAskIn, request: Request, db: Session = Depen
 
 @router.get("/opinions")
 def opinions(request: Request, productId: str = Query(""), db: Session = Depends(get_db)):
-    """舆情看板数据：分布、负向样本、按商品/来源分布。"""
+    """舆情看板数据：分布、负向样本、按商品/来源分布，以及待导入的小程序评价与多平台评论池计数。"""
+    from app.models import AcquisitionLead
+    from app.services import acquisition as acq_svc
+
     s = opinion.stats(db, productId)
     pending = db.query(func.count(Review.id)).scalar() or 0
     s["pendingReviews"] = int(pending)
+
+    # 统计多平台自动获客评论池各平台可导入条数
+    try:
+        acq_svc.ensure_demo_seed(db)
+        plat_rows = (
+            db.query(AcquisitionLead.platform, func.count(AcquisitionLead.id))
+            .group_by(AcquisitionLead.platform)
+            .all()
+        )
+        plat_counts = {str(p or ""): int(c or 0) for p, c in plat_rows if p}
+    except Exception:  # noqa: BLE001
+        plat_counts = {}
+    s["platformLeadCounts"] = plat_counts
+    s["pendingPlatformLeads"] = sum(plat_counts.values())
     return ok(s, request)
 
 
@@ -600,16 +617,21 @@ async def _review_negatives(db: Session, batch: str) -> int:
 
 @router.post("/opinions/import")
 async def import_opinions(payload: OpinionImportIn, request: Request, db: Session = Depends(get_db)):
-    """一键导入评论：reviews（小程序真实评价）或 paste（粘贴外部评论文本）。"""
+    """一键导入评论：reviews（小程序真实评价）、platform（抖音/小红书/视频号/快手多平台评论）或 paste（粘贴外部评论）。"""
     batch = f"op-{uuid.uuid4().hex[:10]}"
     if payload.source == "reviews":
         res = opinion.import_reviews(db, payload.productId, batch)
+    elif payload.source == "platform":
+        from app.services import acquisition as acq_svc
+
+        acq_svc.ensure_demo_seed(db)
+        res = opinion.import_platform_leads(db, payload.platform or "all", payload.productId, batch)
     elif payload.source == "paste":
         if not (payload.text or "").strip():
             raise ApiError("请先粘贴评论内容", 40043, 400)
-        res = opinion.import_text(db, payload.text, payload.productId, batch)
+        res = opinion.import_text(db, payload.text, payload.productId, batch, platform=payload.platform or "")
     else:
-        raise ApiError("source 只能是 reviews 或 paste", 40044, 400)
+        raise ApiError("source 只能是 reviews、platform 或 paste", 40044, 400)
     db.commit()
 
     reviewed = await _review_negatives(db, batch) if res["imported"] else 0
@@ -634,6 +656,7 @@ async def import_opinions_excel(
     request: Request,
     file: UploadFile = File(...),
     productId: str = Form(""),
+    platform: str = Form(""),
     db: Session = Depends(get_db),
 ):
     """上传 Excel 导入评论：表头靠别名识别，缺「评论内容」列直接拒绝并回显实际表头。"""
@@ -665,8 +688,9 @@ async def import_opinions_excel(
         for it in sheet.items
     ]
     batch = f"op-{uuid.uuid4().hex[:10]}"
+    excel_source = opinion.resolve_platform_source(platform, default="Excel导入")
     # 表里写了商品就用表里的；表里没写才用弹窗里选的关联商品兜底
-    res = opinion.import_items(db, items, batch, "Excel导入", default_product_id=productId)
+    res = opinion.import_items(db, items, batch, excel_source, default_product_id=productId)
     db.commit()
 
     reviewed = await _review_negatives(db, batch) if res["imported"] else 0

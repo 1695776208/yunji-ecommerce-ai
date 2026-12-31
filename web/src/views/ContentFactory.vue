@@ -312,6 +312,15 @@
                       </el-button>
                       <el-button
                         link
+                        type="warning"
+                        size="small"
+                        :disabled="posterGenerating"
+                        @click="pushToAcquisition('poster', p.title || selectedProduct?.title || '', p.prompt || '', p.imageUrl, p.imageUrl)"
+                      >
+                        一键下发获客
+                      </el-button>
+                      <el-button
+                        link
                         type="primary"
                         size="small"
                         :loading="regeneratingPosterId === p.id"
@@ -511,6 +520,14 @@
               </div>
               <div>
                 <el-button size="small" :icon="Refresh" @click="startGenerate">重新生成</el-button>
+                <el-button
+                  size="small"
+                  type="warning"
+                  plain
+                  @click="pushToAcquisition('article', results[0]?.title || selectedProduct?.title || '', results[0]?.body || '', '', '')"
+                >
+                  推送到自动获客
+                </el-button>
                 <el-button size="small" type="primary" :loading="entering" @click="enterStoryboard">进入分镜编辑</el-button>
               </div>
             </div>
@@ -618,16 +635,30 @@
         <a v-if="playing?.output" :href="playing.output" target="_blank" style="margin-left: 8px">下载 MP4</a>
       </div>
     </el-dialog>
+
+    <!-- 一键下发到多平台自动获客配置弹窗 -->
+    <AcquisitionDispatchDialog
+      v-model="dispatchDialogVisible"
+      :media-type="dispatchPayload.mediaType"
+      :product-id="dispatchPayload.productId"
+      :product-title="dispatchPayload.productTitle"
+      :product-price="dispatchPayload.productPrice"
+      :title="dispatchPayload.title"
+      :caption="dispatchPayload.caption"
+      :media-url="dispatchPayload.mediaUrl"
+      :cover-url="dispatchPayload.coverUrl"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Plus, ArrowRight, CircleCheckFilled, MagicStick, Clock, Loading, Refresh, Picture, VideoCamera } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import TablePager from '@/components/TablePager.vue'
+import AcquisitionDispatchDialog from '@/components/AcquisitionDispatchDialog.vue'
 import { api, IS_MOCK } from '@/api/client'
 import { adaptProducts, adaptVideoTasks } from '@/api/adapters'
 import { mockProducts, mockVideoTasks } from '@/api/mock'
@@ -1217,6 +1248,36 @@ function openPublishPosterDialog(p: PosterAsset) {
   publishPlacements.value = ['home_feed', 'product_gallery']
   publishSetCover.value = false
   publishDialogVisible.value = true
+}
+
+const dispatchDialogVisible = ref(false)
+const dispatchPayload = reactive({
+  mediaType: 'poster' as 'poster' | 'video' | 'article',
+  productId: '',
+  productTitle: '',
+  productPrice: 0,
+  title: '',
+  caption: '',
+  mediaUrl: '',
+  coverUrl: '',
+})
+
+function pushToAcquisition(
+  mediaType: 'poster' | 'video' | 'article',
+  title: string,
+  caption: string,
+  mediaUrl: string,
+  coverUrl: string,
+) {
+  dispatchPayload.mediaType = mediaType
+  dispatchPayload.productId = selectedProduct.value?.id || ''
+  dispatchPayload.productTitle = selectedProduct.value?.title || ''
+  dispatchPayload.productPrice = Number(selectedProduct.value?.price || 0)
+  dispatchPayload.title = title || selectedProduct.value?.title || ''
+  dispatchPayload.caption = (caption || '').slice(0, 260)
+  dispatchPayload.mediaUrl = mediaUrl
+  dispatchPayload.coverUrl = coverUrl
+  dispatchDialogVisible.value = true
 }
 
 async function confirmPublishPoster() {

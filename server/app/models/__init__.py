@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -356,3 +356,88 @@ class PayRecord(Base):
     raw: Mapped[str] = mapped_column(Text, default="")
     paid_at: Mapped[str] = mapped_column(String(40), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class AcquisitionChannel(Base):
+    """多平台自动获客渠道配置（抖音 / 小红书 / 视频号 / 快手 / 微信私域）。
+
+    支持三种接入模式：
+    - `preview_sim`：本地预览模式（先用预置数据跑通全链路）
+    - `webhook`：通过 Webhook 对接 Dify / n8n / 第三方矩阵分发工具
+    - `official_api`：预留官方开放平台 API 接入
+    """
+
+    __tablename__ = "acquisition_channels"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    platform: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(64), default="")
+    account_name: Mapped[str] = mapped_column(String(128), default="")
+    account_id: Mapped[str] = mapped_column(String(64), default="")
+    auth_mode: Mapped[str] = mapped_column(String(32), default="preview_sim")
+    webhook_url: Mapped[str] = mapped_column(String(512), default="")
+    auto_publish_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    auto_reply_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    status: Mapped[str] = mapped_column(String(32), default="已连接(预览)")
+    followers: Mapped[int] = mapped_column(Integer, default=0)
+    notes: Mapped[str] = mapped_column(String(255), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class AcquisitionPost(Base):
+    """多平台自动发布任务与单作品获客转化归因。"""
+
+    __tablename__ = "acquisition_posts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    platform: Mapped[str] = mapped_column(String(32), index=True)
+    channel_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    product_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    product_title: Mapped[str] = mapped_column(String(255), default="")
+    media_type: Mapped[str] = mapped_column(String(16), default="video")
+    title: Mapped[str] = mapped_column(String(255), default="")
+    caption: Mapped[str] = mapped_column(Text, default="")
+    hashtags: Mapped[str] = mapped_column(String(255), default="")
+    pinned_comment: Mapped[str] = mapped_column(String(512), default="")
+    media_url: Mapped[str] = mapped_column(String(512), default="")
+    cover_url: Mapped[str] = mapped_column(String(512), default="")
+    publish_mode: Mapped[str] = mapped_column(String(32), default="auto_schedule")
+    status: Mapped[str] = mapped_column(String(24), default="已发布", index=True)
+    scheduled_at: Mapped[str] = mapped_column(String(40), default="")
+    published_at: Mapped[str] = mapped_column(String(40), default="")
+    external_post_url: Mapped[str] = mapped_column(String(512), default="")
+    views: Mapped[int] = mapped_column(Integer, default=0)
+    likes: Mapped[int] = mapped_column(Integer, default=0)
+    comments_count: Mapped[int] = mapped_column(Integer, default=0)
+    leads_count: Mapped[int] = mapped_column(Integer, default=0)
+    orders_count: Mapped[int] = mapped_column(Integer, default=0)
+    gmv: Mapped[float] = mapped_column(Float, default=0.0)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class AcquisitionLead(Base):
+    """公域视频评论 / 私信捕获或外部导入的获客线索与 AI 回复记录。"""
+
+    __tablename__ = "acquisition_leads"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    platform: Mapped[str] = mapped_column(String(32), index=True)
+    post_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    post_title: Mapped[str] = mapped_column(String(255), default="")
+    product_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    product_title: Mapped[str] = mapped_column(String(255), default="")
+    customer_name: Mapped[str] = mapped_column(String(64), default="")
+    customer_handle: Mapped[str] = mapped_column(String(64), default="")
+    source_type: Mapped[str] = mapped_column(String(24), default="视频评论")
+    comment_text: Mapped[str] = mapped_column(Text, default="")
+    intent_level: Mapped[str] = mapped_column(String(16), default="高意向", index=True)
+    intent_tags: Mapped[str] = mapped_column(String(128), default="")
+    ai_reply: Mapped[str] = mapped_column(Text, default="")
+    reply_style: Mapped[str] = mapped_column(String(24), default="种草解答")
+    reply_status: Mapped[str] = mapped_column(String(24), default="待回复", index=True)
+    order_amount: Mapped[float] = mapped_column(Float, default=0.0)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
