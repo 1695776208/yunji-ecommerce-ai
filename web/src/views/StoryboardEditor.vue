@@ -49,7 +49,7 @@
                 >
                   {{ videoPublished ? '已同步小程序 ✓' : '一键同步到小程序' }}
                 </el-button>
-                <a v-if="videoUrl" :href="videoUrl" target="_blank" class="preview-download">下载 MP4</a>
+                <a v-if="videoUrl" :href="videoUrl" download target="_blank" class="preview-download">下载 MP4</a>
               </div>
             </div>
 
@@ -59,9 +59,15 @@
                   v-if="videoUrl"
                   :key="videoUrl"
                   :src="videoUrl"
+                  :poster="effectiveRefImage || undefined"
                   controls
                   playsinline
+                  webkit-playsinline
+                  x5-playsinline
+                  x5-video-player-type="h5"
+                  preload="metadata"
                   class="phone-media"
+                  @error="onVideoPlayError"
                 />
                 <template v-else>
                   <el-image
@@ -546,6 +552,16 @@ const generating = ref(false)
 const renderProgress = ref(0)
 const renderNote = ref('')
 const videoUrl = ref('')
+const videoFallbackTried = ref('')
+
+function onVideoPlayError() {
+  const cur = (videoUrl.value || '').trim()
+  const match = cur.match(/^https?:\/\/[^/]*aliyuncs\.com\/media\/(.+)$/i)
+  if (match && videoFallbackTried.value !== cur) {
+    videoFallbackTried.value = cur
+    videoUrl.value = `/media/${match[1]}`
+  }
+}
 const publishingVideo = ref(false)
 const videoPublished = ref(false)
 const videoDispatched = ref(false)

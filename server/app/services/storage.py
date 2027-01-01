@@ -279,8 +279,18 @@ def save_local_object(object_key: str, raw: bytes) -> Path:
     return target
 
 
-def resolve_media_url(path_or_filename: str, prefix: str = "media") -> str:
-    """将数据库中的裸文件名或相对路径统一解析为当前存储后端可公网访问 URL（OSS 或本地路径）。"""
+def resolve_media_url(
+    path_or_filename: str,
+    prefix: str = "media",
+    *,
+    inline_web: bool = False,
+) -> str:
+    """将数据库中的裸文件名或相对路径统一解析为当前存储后端可公网访问 URL（OSS 或本地路径）。
+
+    当 `inline_web=True` 时，若 OSS 公网域名仍为阿里云默认 `*.aliyuncs.com`（会强制附带
+    `Content-Disposition: attachment` 导致微信内置浏览器等 WebView 无法直接播放 `<video>`），
+    且本地 `/media` 存在该文件，则优先返回同源 `/media/<filename>` 以支持 206 在线流式播放。
+    """
     raw = (path_or_filename or "").strip()
     if not raw:
         return ""
@@ -295,5 +305,12 @@ def resolve_media_url(path_or_filename: str, prefix: str = "media") -> str:
     if backend_name() == "s3_oss":
         pub_base = (getattr(settings, "OSS_PUBLIC_BASE_URL", "") or "").rstrip("/")
         if pub_base:
+            if (
+                inline_web
+                and pfx == "media"
+                and "aliyuncs.com" in pub_base.lower()
+                and (settings.MEDIA_DIR / rel).exists()
+            ):
+                return f"/{pfx}/{rel}"
             return f"{pub_base}/{pfx}/{rel}"
     return f"/{pfx}/{rel}"
