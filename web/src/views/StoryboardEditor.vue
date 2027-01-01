@@ -65,7 +65,7 @@
                   webkit-playsinline
                   x5-playsinline
                   x5-video-player-type="h5"
-                  preload="metadata"
+                  preload="auto"
                   class="phone-media"
                   @error="onVideoPlayError"
                 />
