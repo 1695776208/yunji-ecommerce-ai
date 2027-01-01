@@ -21,7 +21,7 @@ from app.schemas import (
     StoryboardOut,
     ValidateFinding,
 )
-from app.services import image_gen, llm, poster_planner, rag, render, shot_writer, validator
+from app.services import image_gen, llm, poster_planner, rag, render, shot_writer, storage, validator
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["分镜"])
@@ -1133,7 +1133,7 @@ def list_tasks(request: Request, db: Session = Depends(get_db)):
                 "status": r.status,
                 "progress": r.progress,
                 "duration": r.duration,
-                "output": f"/media/{r.output_path}" if r.output_path else "",
+                "output": storage.resolve_media_url(r.output_path, "media") if r.output_path else "",
                 "renderMode": r.render_mode or "",
                 "error": r.error_msg,
                 "createdAt": r.created_at.strftime("%Y-%m-%d %H:%M:%S") if r.created_at else "",
@@ -1155,7 +1155,7 @@ def get_task(tid: str, request: Request, db: Session = Depends(get_db)):
             "status": r.status,
             "progress": r.progress,
             "duration": r.duration,
-            "output": f"/media/{r.output_path}" if r.output_path else "",
+            "output": storage.resolve_media_url(r.output_path, "media") if r.output_path else "",
             "renderMode": r.render_mode or "",
             "error": r.error_msg,
             "note": r.note,

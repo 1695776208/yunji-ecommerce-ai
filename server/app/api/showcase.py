@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.core import ApiError, ok
 from app.db import get_db
 from app.models import MiniProgramShowcase, PosterAsset, Product, Storyboard, VideoTask
+from app.services import storage
 
 router = APIRouter(prefix="/showcase", tags=["小程序爆款橱窗"])
 
@@ -100,7 +101,7 @@ def publish_to_miniprogram(
     elif source_id and media_type == "video":
         vt = db.get(VideoTask, source_id)
         if vt:
-            media_url = media_url or (vt.output_path or "")
+            media_url = media_url or (storage.resolve_media_url(vt.output_path, "media") if vt.output_path else "")
             cover_url = cover_url or (vt.cover or "")
             title = title or (vt.product_title or "AI爆款短视频")
             if not product_id and vt.storyboard_id:

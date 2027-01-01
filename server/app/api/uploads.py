@@ -78,17 +78,31 @@ async def upload_image(request: Request, file: UploadFile = File(...)):
         )
 
     name = f"{uuid.uuid4().hex[:16]}{ext}"
-    target = settings.UPLOAD_DIR / name
-    target.write_bytes(raw)
+    mime_out = file.content_type or {
+        ".jpg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+        ".bmp": "image/bmp",
+    }.get(ext, "application/octet-stream")
+
+    if storage.backend_name() == "s3_oss":
+        obj_key = storage.make_object_key(name, prefix="uploads")
+        public_url = storage.put_object(obj_key, raw, content_type=mime_out)
+    else:
+        target = settings.UPLOAD_DIR / name
+        target.write_bytes(raw)
+        public_url = f"/uploads/{name}"
 
     return ok(
         {
-            "url": f"/uploads/{name}",
+            "url": public_url,
             "filename": name,
             "originalName": file.filename or "",
             "size": len(raw),
-            "contentType": file.content_type or "",
+            "contentType": mime_out,
             "format": real_format,
+            "storageBackend": storage.backend_name(),
         },
         request,
     )
