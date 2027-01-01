@@ -24,6 +24,10 @@ server/data/_test_*.txt
 server/deploy/milvus_data/
 *.log
 
+# 本地 ONNX 意图路由权重（>100MB 触发 GitHub 单文件限制，通过 SCP 同步或 intent-router-lab 训练）
+*.onnx
+*_dist.zip
+
 # 依赖与构建
 node_modules/
 web/dist/

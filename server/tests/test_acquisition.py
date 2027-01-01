@@ -11,20 +11,44 @@ from fastapi.testclient import TestClient
 
 os.environ.setdefault("DB_URL", f"sqlite:///{tempfile.gettempdir()}/eshop_test_acq.db")
 
+from app.db import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
+from app.models import AcquisitionLead, AcquisitionPost  # noqa: E402
 from app.services import acquisition as acq_svc  # noqa: E402
 
 
 class AcquisitionApiTest(unittest.TestCase):
+    created_post_ids: list[str] = []
+    created_lead_ids: list[str] = []
+
     @classmethod
     def setUpClass(cls) -> None:
         cls._llm_patch = patch("app.services.llm.is_configured", return_value=False)
         cls._llm_patch.start()
+        cls.created_post_ids = []
+        cls.created_lead_ids = []
         acq_svc.ensure_tables()
         cls.client = TestClient(app)
 
     @classmethod
     def tearDownClass(cls) -> None:
+        # 自动清理本次单元测试写入的临时作品与线索，避免污染实时演示库
+        db = SessionLocal()
+        try:
+            if cls.created_lead_ids:
+                db.query(AcquisitionLead).filter(
+                    AcquisitionLead.id.in_(cls.created_lead_ids)
+                ).delete(synchronize_session=False)
+            if cls.created_post_ids:
+                db.query(AcquisitionLead).filter(
+                    AcquisitionLead.post_id.in_(cls.created_post_ids)
+                ).delete(synchronize_session=False)
+                db.query(AcquisitionPost).filter(
+                    AcquisitionPost.id.in_(cls.created_post_ids)
+                ).delete(synchronize_session=False)
+            db.commit()
+        finally:
+            db.close()
         cls._llm_patch.stop()
 
     def test_01_overview_and_channels_seed(self) -> None:
@@ -59,6 +83,7 @@ class AcquisitionApiTest(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         items = resp.json()["data"]["items"]
         self.assertEqual(len(items), 2)
+        self.created_post_ids.extend(it["id"] for it in items)
         post_id = items[0]["id"]
 
         sim = self.client.post(f"/api/acquisition/posts/{post_id}/simulate-traffic")
@@ -78,6 +103,7 @@ class AcquisitionApiTest(unittest.TestCase):
         imported = imp.json()["data"]["items"]
         self.assertEqual(len(imported), 1)
         lead = imported[0]
+        self.created_lead_ids.append(lead["id"])
         self.assertEqual(lead["intentLevel"], "高意向")
         self.assertTrue(lead["aiReply"])
         self.assertNotIn("加微信", lead["aiReply"])
@@ -108,6 +134,7 @@ class AcquisitionApiTest(unittest.TestCase):
         )
         self.assertEqual(wh.status_code, 200)
         data = wh.json()["data"]
+        self.created_lead_ids.append(data["lead"]["id"])
         self.assertTrue(data["suggestedReply"])
         self.assertEqual(data["lead"]["customerName"], "Webhook访客")
 

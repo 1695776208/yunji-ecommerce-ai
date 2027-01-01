@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -17,6 +18,7 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -843,7 +845,16 @@ async def send_message(payload: ChatSendIn, request: Request, db: Session = Depe
             request,
         )
 
-    kind = intent.detect(question)
+    # 从历史记录抽取极简上轮用户主题，供本地 INT8 ONNX 路由器解析多轮省略指代
+    prev_user_ctx = ""
+    for hm in reversed(history):
+        if hm.get("role") == "user" and (hm.get("content") or "").strip():
+            cand = str(hm.get("content") or "").strip()
+            if cand != question:
+                prev_user_ctx = cand[:48]
+                break
+    route_info = intent.detect_hybrid(question, prev_context=prev_user_ctx)
+    kind = str(route_info["intent"])
 
     # 用户直接说「转人工」：先切状态机，再落这条消息；本条不再让 AI 抢答。
     # 之后同一会话的消息都走人工模式，直到坐席移交回 AI。
@@ -952,9 +963,9 @@ async def send_message(payload: ChatSendIn, request: Request, db: Session = Depe
     order: Order | None = None
     order_by = "none"
     my_order_list: list[Order] = []
-    # 顾客说「改地址」时，即使意图被判成别的，也要把这单定位出来推地址卡
-    wants_addr = order_card.wants_address_change(question)
-    wants_cancel = order_card.wants_cancel(question)
+    # 顾客说「改地址」/「取消订单」时，合并确定性关键词与本地 INT8 ONNX `order_action` 识别信号
+    wants_addr = order_card.wants_address_change(question) or bool(route_info.get("wantsAddrHint"))
+    wants_cancel = order_card.wants_cancel(question) or bool(route_info.get("wantsCancelHint"))
     if kind in ("logistics", "aftersale") or any(i in ("logistics", "aftersale") for i in all_intents) or wants_addr or wants_cancel:
         order, order_by, my_order_list = order_card.resolve(
             db, payload.clientId or conversation.client_id or "", question, payload.orderId or ""
@@ -998,7 +1009,7 @@ async def send_message(payload: ChatSendIn, request: Request, db: Session = Depe
             "order_id": order.id if order else "",
             "order_status": order.status if order else "",
             "has_orders": bool(my_order_list),
-            "steps_trace": [],
+            "steps_trace": [f"router:{route_info.get('source')}:{route_info.get('rawLabel', kind)}({route_info.get('confidence')})"],
         },
         runtime=CustomerRuntime(
             db=db,
@@ -1063,6 +1074,43 @@ async def send_message(payload: ChatSendIn, request: Request, db: Session = Depe
             "stepsTrace": steps_trace,
         },
         request,
+    )
+
+
+@router.post("/send/stream")
+async def send_chat_stream(payload: ChatSendIn, request: Request, db: Session = Depends(get_db)):
+    """客服标准 SSE 流式接口（供 Web/H5 端逐字打字机消费，原 `/send` 保持 100% 兼容）。"""
+    question = (payload.content or "").strip()
+    if not question:
+        raise ApiError("消息不能为空", 40041, 400)
+
+    async def event_gen():
+        try:
+            route_info = intent.detect_hybrid(question)
+            yield f"event: router\ndata: {json.dumps(route_info, ensure_ascii=False)}\n\n"
+            resp_obj = await send(payload, request, db)
+            body = json.loads(resp_obj.body.decode("utf-8"))
+            data = body.get("data") or {}
+            citations = data.get("citations") or []
+            if citations:
+                yield f"event: citations\ndata: {json.dumps({'citations': citations}, ensure_ascii=False)}\n\n"
+            ai = data.get("ai") or {}
+            text = str(ai.get("content") or "")
+            for i in range(0, len(text), 4):
+                yield f"event: token\ndata: {json.dumps({'delta': text[i:i+4]}, ensure_ascii=False)}\n\n"
+                await asyncio.sleep(0.012)
+            yield f"event: done\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+        except Exception as exc:  # noqa: BLE001
+            yield f"event: error\ndata: {json.dumps({'message': str(exc)}, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 

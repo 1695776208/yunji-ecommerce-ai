@@ -143,7 +143,7 @@
             <div v-for="m in messages" :key="m.id" class="msg-row" :class="m.role">
               <div v-if="m.role !== 'user'" class="avatar-ai">运</div>
               <div class="msg-body">
-                <div class="chat-bubble" :class="m.role">{{ m.content }}</div>
+                <div class="chat-bubble" :class="m.role">{{ m.content }}<span v-if="m.streaming" class="stream-cursor">▍</span><span v-if="m.streaming && !m.content" class="stream-status">{{ m.statusText || '正在思考...' }}</span></div>
 
                 <!-- 事实卡片 -->
                 <template v-if="m.role === 'ai' && m.cards?.length">
@@ -255,11 +255,15 @@
                   </div>
                 </template>
 
+                <div v-if="m.role === 'ai' && m.routerBadge" class="router-pill" :class="m.routerTone || 'onnx'">
+                  <span>{{ m.routerBadge }}</span>
+                  <span v-if="m.routerLatency !== undefined" class="router-lat">{{ m.routerLatency }}ms</span>
+                </div>
                 <div v-if="m.role === 'ai' && m.meta" class="chat-meta">{{ m.meta }}</div>
               </div>
             </div>
 
-            <div v-if="sending" class="msg-row ai">
+            <div v-if="sending && !messages.some((x) => x.streaming)" class="msg-row ai">
               <div class="avatar-ai">运</div>
               <div class="chat-bubble ai typing"><span /><span /><span /></div>
             </div>
@@ -442,19 +446,36 @@ interface OpsMessage {
   content: string
   meta?: string
   cards?: any[]
+  routerBadge?: string
+  routerTone?: string
+  routerLatency?: number
+  streaming?: boolean
+  statusText?: string
 }
 const messages = ref<OpsMessage[]>([])
 const input = ref('')
 const sending = ref(false)
 const chatRef = ref<HTMLElement | null>(null)
 const quickAsk = [
-  '保温杯的详细情况',
-  '露营椅还有多少货',
-  '有多少紧急要补货的',
-  '最近订单情况怎么样',
-  '评论口碑怎么样',
-  '全店整体情况',
+  '怕下周爆单掉链子，哪几个链接得赶紧叫工厂加急',
+  '不是问顾客差评，我要看因为货不够导致停售的风险名单',
+  '最近哪些货最急着补，顺便看看差评都在骂什么',
+  '能便宜五块钱吗我学生党',
+  '昨天一共收了多少钱，成单了几笔',
+  '全店整体运营情况怎么样',
 ]
+
+const OPS_INTENT_LABELS: Record<string, string> = {
+  alerts: '缺货补货预警',
+  orders: '订单/GMV',
+  reviews: '评论舆情',
+  stock: '单品库存',
+  product: '商品档案/毛利',
+  overview: '全店大盘概览',
+  multi_hop: '多维复合 ReAct',
+  unsupported: '拦截买家口吻',
+  about: '寒暄说明',
+}
 
 const importVisible = ref(false)
 const importing = ref(false)
@@ -523,30 +544,124 @@ async function scrollBottom() {
   if (chatRef.value) chatRef.value.scrollTop = chatRef.value.scrollHeight
 }
 
+function formatOpsRouterBadge(rm?: { intent: string; isMultiHop?: boolean; source: string; confidence: number; latencyMs: number }) {
+  if (!rm) return { routerBadge: '', routerTone: 'onnx', routerLatency: undefined as number | undefined }
+  const lbl = OPS_INTENT_LABELS[rm.intent] || rm.intent
+  const pct = Math.round(Number(rm.confidence || 0) * 100)
+  if (rm.intent === 'unsupported') {
+    return { routerBadge: `🛡️ 本地 INT8 路由 · ${lbl}（置信度 ${pct}%）`, routerTone: 'blocked', routerLatency: rm.latencyMs }
+  }
+  if (rm.isMultiHop || rm.intent === 'multi_hop') {
+    return {
+      routerBadge: `🔀 ${rm.source === 'l0_rule' ? 'L0 规则' : '本地 INT8'} · 升级 ReAct 多工具编排（${pct}%）`,
+      routerTone: 'escalate',
+      routerLatency: rm.latencyMs,
+    }
+  }
+  if (rm.source === 'l0_rule') {
+    return { routerBadge: `⚡ L0 规则快车道 · ${lbl}`, routerTone: 'l0', routerLatency: rm.latencyMs }
+  }
+  if (rm.source === 'l1_onnx') {
+    return { routerBadge: `🧠 本地 INT8 ONNX · ${lbl}（置信度 ${pct}%）`, routerTone: 'onnx', routerLatency: rm.latencyMs }
+  }
+  return { routerBadge: `⚙️ 规则兜底 · ${lbl}`, routerTone: 'l0', routerLatency: rm.latencyMs }
+}
+
 async function sendText(text: string) {
   const q = (text || '').trim()
   if (!q || sending.value) return
   input.value = ''
   messages.value.push({ id: `u-${Date.now()}`, role: 'user', content: q })
+  messages.value.push({
+    id: `a-${Date.now()}`,
+    role: 'ai',
+    content: '',
+    cards: [],
+    streaming: true,
+    statusText: '正在识别意图...',
+  })
+  const reactiveAi = messages.value[messages.value.length - 1]
   sending.value = true
   await scrollBottom()
   try {
-    const r = await api<{
-      answer: string; kind: string; sourceLabel: string; generated: boolean; cards: any[]; askedAt: string
-    }>('/ops/ask', {
+    const resp = await fetch('/api/ops/ask/stream', {
       method: 'POST',
-      timeoutMs: 90_000,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      },
       body: JSON.stringify({ question: q, productId: productId.value }),
     })
-    messages.value.push({
-      id: `a-${Date.now()}`,
-      role: 'ai',
-      content: r.answer,
-      cards: r.cards || [],
-      meta: `${r.generated ? '大模型生成' : '模板作答'} · 来源：${r.sourceLabel} · ${r.askedAt}`,
-    })
+    if (!resp.ok || !resp.body) {
+      throw new Error(`HTTP ${resp.status}`)
+    }
+    const reader = resp.body.getReader()
+    const decoder = new TextDecoder('utf-8')
+    let buffer = ''
+
+    const handleFrame = (raw: string) => {
+      const normalized = raw.replace(/\r\n/g, '\n')
+      let evName = 'message'
+      const dataLines: string[] = []
+      for (const line of normalized.split('\n')) {
+        if (line.startsWith('event:')) evName = line.slice(6).trim()
+        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
+      }
+      if (!dataLines.length) return
+      let payload: any = {}
+      try {
+        payload = JSON.parse(dataLines.join('\n'))
+      } catch {
+        return
+      }
+      if (evName === 'router' && payload.routerMeta) {
+        const b = formatOpsRouterBadge(payload.routerMeta)
+        reactiveAi.routerBadge = b.routerBadge
+        reactiveAi.routerTone = b.routerTone
+        reactiveAi.routerLatency = b.routerLatency
+        reactiveAi.statusText = '正在查库装配事实卡片...'
+      } else if (evName === 'status') {
+        reactiveAi.statusText = payload.text || '正在生成...'
+      } else if (evName === 'cards' && Array.isArray(payload.cards)) {
+        reactiveAi.cards = payload.cards
+      } else if (evName === 'token') {
+        reactiveAi.content += String(payload.delta || '')
+      } else if (evName === 'done') {
+        if (payload.answer) reactiveAi.content = payload.answer
+        if (Array.isArray(payload.cards)) reactiveAi.cards = payload.cards
+        if (payload.routerMeta) {
+          const b = formatOpsRouterBadge(payload.routerMeta)
+          reactiveAi.routerBadge = b.routerBadge
+          reactiveAi.routerTone = b.routerTone
+          reactiveAi.routerLatency = b.routerLatency
+        }
+        reactiveAi.meta = `${payload.generated ? '大模型流式生成' : '模板作答'} · 来源：${payload.sourceLabel} · ${payload.askedAt}`
+        reactiveAi.streaming = false
+      } else if (evName === 'error') {
+        throw new Error(payload.message || '流式异常')
+      }
+      scrollBottom()
+    }
+
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let sepIdx = buffer.search(/\r?\n\r?\n/)
+      while (sepIdx >= 0) {
+        const sepLen = buffer.slice(sepIdx).startsWith('\r\n\r\n') ? 4 : 2
+        const block = buffer.slice(0, sepIdx)
+        buffer = buffer.slice(sepIdx + sepLen)
+        if (block.trim()) handleFrame(block)
+        sepIdx = buffer.search(/\r?\n\r?\n/)
+      }
+    }
+    if (buffer.trim()) handleFrame(buffer)
+    reactiveAi.streaming = false
     await scrollBottom()
   } catch (e) {
+    reactiveAi.streaming = false
+    if (!reactiveAi.content) reactiveAi.content = '流式响应中断，请稍后重试。'
     ElMessage.error((e as Error).message)
   } finally {
     sending.value = false
@@ -738,4 +853,13 @@ onMounted(async () => {
 .excel-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .excel-actions .hint { margin-top: 0; }
 .warn-list { margin: 8px 0 0; padding-left: 18px; font-size: 12px; color: var(--muted); line-height: 1.7; }
+.router-pill { display: inline-flex; align-items: center; gap: 10px; margin-top: 8px; padding: 3px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 600; border: 1px solid transparent; max-width: 100%; }
+.router-pill.onnx { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+.router-pill.l0 { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+.router-pill.escalate { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+.router-pill.blocked { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+.router-lat { font-variant-numeric: tabular-nums; opacity: .85; flex: none; }
+.stream-cursor { display: inline-block; color: var(--brand); margin-left: 2px; animation: curBlink 0.9s steps(2, start) infinite; }
+.stream-status { color: var(--muted); font-size: 12px; margin-left: 4px; }
+@keyframes curBlink { to { visibility: hidden; } }
 </style>

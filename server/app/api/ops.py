@@ -8,12 +8,14 @@
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -349,7 +351,22 @@ async def ops_ask(payload: OpsAskIn, request: Request, db: Session = Depends(get
     if not question:
         raise ApiError("问题不能为空", 40001, 400)
 
-    kind = ops_intent.detect(question)
+    # 先按「在售 + 有库存 + 高销量」排序从问句提取显式商品，避免下拉框残留或下架旧品劫持问句
+    prod_rows = (
+        db.query(Product.id, Product.title)
+        .order_by(
+            (Product.status == "在售").desc(),
+            (Product.stock > 0).desc(),
+            Product.sales.desc(),
+        )
+        .all()
+    )
+    prod_pairs = [(r[0], r[1]) for r in prod_rows]
+    matched_products = ops_intent.match_products_multi(question, prod_pairs, limit=3)
+
+    # 三级漏斗混合路由：L0 确定性规则 → L1 本地 INT8 ONNX → L2 置信度门控
+    route_info = ops_intent.detect_hybrid(question, matched_product_count=len(matched_products))
+    kind = str(route_info["intent"])
     if kind == "about":
         return ok(
             {
@@ -361,6 +378,7 @@ async def ops_ask(payload: OpsAskIn, request: Request, db: Session = Depends(get
                 "generated": False,
                 "cards": [],
                 "productId": "",
+                "routerMeta": route_info,
                 "askedAt": datetime.now().strftime("%H:%M"),
             },
             request,
@@ -376,6 +394,7 @@ async def ops_ask(payload: OpsAskIn, request: Request, db: Session = Depends(get
                 "generated": False,
                 "cards": [],
                 "productId": "",
+                "routerMeta": route_info,
                 "askedAt": datetime.now().strftime("%H:%M"),
             },
             request,
@@ -386,21 +405,8 @@ async def ops_ask(payload: OpsAskIn, request: Request, db: Session = Depends(get
     row: dict | None = None
     cards: list[dict] = []
 
-    # 先按「在售 + 有库存 + 高销量」排序从问句提取显式商品，避免下拉框残留或下架旧品劫持问句
-    prod_rows = (
-        db.query(Product.id, Product.title)
-        .order_by(
-            (Product.status == "在售").desc(),
-            (Product.stock > 0).desc(),
-            Product.sales.desc(),
-        )
-        .all()
-    )
-    prod_pairs = [(r[0], r[1]) for r in prod_rows]
-    matched_products = ops_intent.match_products_multi(question, prod_pairs, limit=3)
-
-    # 多跳 / 多意图 / 多商品复合问题：自动升级到 LangGraph ReAct 多工具 Agent 统筹拆解
-    if ops_intent.is_multi_hop(question, len(matched_products)):
+    # 多跳 / 多意图 / 多商品复合问题（含 L1 ONNX 识别出的隐式多跳）：自动升级到 LangGraph ReAct 多工具 Agent
+    if bool(route_info.get("isMultiHop")) or ops_intent.is_multi_hop(question, len(matched_products)):
         agent_res = await run_ops_agent(
             db,
             question,
@@ -420,6 +426,7 @@ async def ops_ask(payload: OpsAskIn, request: Request, db: Session = Depends(get
                 "stepsCount": agent_res.get("stepsCount") or 0,
                 "productId": matched_products[0][0] if matched_products else (payload.productId or ""),
                 "facts": "\n\n".join(agent_res.get("facts") or []),
+                "routerMeta": route_info,
                 "askedAt": datetime.now().strftime("%H:%M"),
             },
             request,
@@ -495,9 +502,190 @@ async def ops_ask(payload: OpsAskIn, request: Request, db: Session = Depends(get
             "cards": cards,
             "productId": product.id if product else "",
             "facts": facts,
+            "routerMeta": route_info,
             "askedAt": datetime.now().strftime("%H:%M"),
         },
         request,
+    )
+
+
+def _sse_frame(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@router.post("/ask/stream")
+async def ops_ask_stream(payload: OpsAskIn, request: Request, db: Session = Depends(get_db)):
+    """运营助手标准 SSE 流式接口：毫秒推送本地 ONNX 路由标签 → 先推结构化业务卡片 → 真逐 Token 流式作答。"""
+    question = (payload.question or "").strip()
+    if not question:
+        raise ApiError("问题不能为空", 40001, 400)
+
+    async def event_gen():
+        async def emit_chunks(text: str, step: int = 4, delay: float = 0.012):
+            for i in range(0, len(text), step):
+                yield _sse_frame("token", {"delta": text[i : i + step]})
+                if delay > 0:
+                    await asyncio.sleep(delay)
+
+        try:
+            prod_rows = (
+                db.query(Product.id, Product.title)
+                .order_by(
+                    (Product.status == "在售").desc(),
+                    (Product.stock > 0).desc(),
+                    Product.sales.desc(),
+                )
+                .all()
+            )
+            prod_pairs = [(r[0], r[1]) for r in prod_rows]
+            matched_products = ops_intent.match_products_multi(question, prod_pairs, limit=3)
+
+            route_info = ops_intent.detect_hybrid(question, matched_product_count=len(matched_products))
+            kind = str(route_info["intent"])
+            yield _sse_frame("router", {"routerMeta": route_info})
+
+            if kind == "about":
+                ans = (
+                    "你好！我是云集优选管理后台的运营助手，只服务店长和运营人员。\n"
+                    "你可以直接问我：单品档案/毛利、哪些商品紧急要补货、最近订单与 GMV、评论口碑与差评舆情，或全店整体概览。"
+                )
+                async for fr in emit_chunks(ans, step=5, delay=0.01):
+                    yield fr
+                yield _sse_frame("done", {
+                    "answer": ans, "kind": kind, "source": "about", "sourceLabel": "助手说明",
+                    "generated": False, "cards": [], "productId": "", "routerMeta": route_info,
+                    "askedAt": datetime.now().strftime("%H:%M"),
+                })
+                return
+
+            if kind == "unsupported":
+                ans = (
+                    "这里是管理后台的运营助手，不接待顾客咨询。顾客的退款、改地址、查物流这类问题，"
+                    "请在小程序客服会话里处理，或让客服在客服端接管。"
+                )
+                async for fr in emit_chunks(ans, step=5, delay=0.01):
+                    yield fr
+                yield _sse_frame("done", {
+                    "answer": ans, "kind": kind, "source": "unsupported", "sourceLabel": SOURCE_LABEL["unsupported"],
+                    "generated": False, "cards": [], "productId": "", "routerMeta": route_info,
+                    "askedAt": datetime.now().strftime("%H:%M"),
+                })
+                return
+
+            if bool(route_info.get("isMultiHop")) or ops_intent.is_multi_hop(question, len(matched_products)):
+                yield _sse_frame("status", {"text": "识别为多维复合问题，正在启动 LangGraph ReAct 多工具协同..."})
+                agent_res = await run_ops_agent(
+                    db,
+                    question,
+                    product_id=matched_products[0][0] if matched_products else (payload.productId or ""),
+                    max_steps=6,
+                )
+                cards = agent_res.get("cards") or []
+                if cards:
+                    yield _sse_frame("cards", {"cards": cards})
+                ans = str(agent_res.get("answer") or "")
+                async for fr in emit_chunks(ans, step=5, delay=0.01):
+                    yield fr
+                src = str(agent_res.get("source") or "ops_agent_fallback")
+                yield _sse_frame("done", {
+                    "answer": ans, "kind": "multi_hop", "source": src, "sourceLabel": SOURCE_LABEL.get(src, src),
+                    "generated": bool(agent_res.get("generated")), "cards": cards,
+                    "toolsUsed": agent_res.get("toolsUsed") or [], "stepsCount": agent_res.get("stepsCount") or 0,
+                    "productId": matched_products[0][0] if matched_products else (payload.productId or ""),
+                    "routerMeta": route_info, "askedAt": datetime.now().strftime("%H:%M"),
+                })
+                return
+
+            limit = ops_intent.parse_limit(question)
+            product: Product | None = None
+            row: dict | None = None
+            cards: list[dict] = []
+            if matched_products:
+                product = db.get(Product, matched_products[0][0])
+            elif payload.productId:
+                product = db.get(Product, payload.productId)
+
+            facts = ""
+            if kind in ("product", "stock"):
+                if product is None:
+                    kind = "alerts" if kind == "stock" else "overview"
+                else:
+                    row = next((r for r in _inv_rows(db) if r["id"] == product.id), None)
+                    facts = _product_facts(product, row)
+                    cards.append(_product_card(product, row))
+
+            if kind in ("product", "stock") and product is not None:
+                pass
+            elif kind == "alerts":
+                facts, card = _alerts_block(db, limit)
+                cards.append(card)
+            elif kind == "orders":
+                facts, card = _orders_block(db, limit)
+                cards.append(card)
+            elif kind == "reviews":
+                facts, card = _reviews_block(db, product.id if product else "")
+                cards.append(card)
+            else:
+                facts, card = _overview_block(db)
+                cards.append(card)
+
+            # 结构化数据卡片先吐给前端，用户瞬间看到真实数字，零焦虑等待大模型首字
+            if cards:
+                yield _sse_frame("cards", {"cards": cards})
+            yield _sse_frame("status", {"text": "正在结合真实库表流式生成解读..."})
+
+            full_parts: list[str] = []
+            source = "template"
+            if llm.is_configured():
+                try:
+                    async for delta in llm.chat_stream(
+                        [
+                            {"role": "system", "content": OPS_SYSTEM_PROMPT},
+                            {"role": "user", "content": f"【数据】\n{facts}\n\n【运营问题】\n{question}\n\n【问题类型】{kind}"},
+                        ],
+                        temperature=0.3,
+                        max_tokens=700,
+                        scene="ops_ask_stream",
+                        route=kind,
+                    ):
+                        full_parts.append(delta)
+                        yield _sse_frame("token", {"delta": delta})
+                    if full_parts:
+                        source = f"{'inventory' if kind in ('alerts', 'stock') else kind}+llm"
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("ops stream llm failed, fallback to template: %s", exc)
+
+            if full_parts:
+                answer = "".join(full_parts).strip()
+            else:
+                source = "template"
+                answer = _template_answer(kind, cards[-1], product)
+                async for fr in emit_chunks(answer, step=5, delay=0.01):
+                    yield fr
+
+            yield _sse_frame("done", {
+                "answer": answer,
+                "kind": kind,
+                "source": source,
+                "sourceLabel": SOURCE_LABEL.get(source, source),
+                "generated": source.endswith("+llm"),
+                "cards": cards,
+                "productId": product.id if product else "",
+                "facts": facts,
+                "routerMeta": route_info,
+                "askedAt": datetime.now().strftime("%H:%M"),
+            })
+        except Exception as exc:  # noqa: BLE001
+            yield _sse_frame("error", {"message": str(exc)})
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 

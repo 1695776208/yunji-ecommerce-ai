@@ -36,7 +36,7 @@ server/
 │   └── services/                # 核心能力层（含 storage.py OSS SigV4 预签名直传、task_queue.py 幂等异步任务状态机）：
 │       ├── llm.py / llm_trace.py        # DeepSeek 主 + 智谱 glm-4-flash 三态熔断容灾；环形缓存 + JSONL Trace
 │       ├── rag.py / vectorstore.py / embedding.py / reranker.py / semantic_cache.py
-│       ├── intent.py / ops_intent.py / validator.py / text_quality.py
+│       ├── intent.py / ops_intent.py / onnx_router.py / validator.py / text_quality.py
 │       ├── content_factory.py / shot_writer.py / poster_planner.py / poster_composer.py
 │       ├── render.py / video_gen.py / image_analysis.py / image_gen.py / vision.py
 │       ├── inventory.py / forecast.py / opinion.py / opinion_excel.py / sentiment.py / excel_import.py
@@ -103,7 +103,8 @@ npm run build
    - 未配 `LLM_API_KEY`：内容生成返回明确的 `503`（`code: 50001`），客服和运营 Agent 自动走规则/确定性兜底；
    - **AI 海报工厂 & AI 视频工厂（独立并列入口）**：支持多引擎自动/手动路由——生图支持 `Google Flow (Nano Banana 3 / 2.1)`、魔搭社区 `Qwen/Qwen-Image-Edit`、阿里云千问 `qwen-image-2.0 / 3.0`、硅基流动、智谱与 Gemini，支持 `POST /api/posters/plan` 先看图审稿再出图与 `POST /api/posters/{id}/chat-edit` 对话改图；视频支持 `Google Flow (Omni 1.2 / Veo 3.1)`、阿里云百炼/千问通义万相（`wan2.7-r2v` / `wan2.6-i2v-flash` / `wan2.2-i2v-flash`）、Gemini / Veo 与智谱，未配视频 Key 时自动回落本地 `FFmpeg + edge-tts`；两者均支持通过 `POST /api/showcase/publish` 一键幂等同步至微信小程序；
    - **Google API / Google Flow 凭据隔离提示**：仓库不含任何个人 Google API Key 或 `gflow` 登录会话；新部署者如需启用 Google Gemini API 须自备 `GEMINI_API_KEY`（多媒体模型需开启结算并设 `GEMINI_BILLING_ENABLED=true`，国内按需配 `VIDEO_PROXY`），如需启用 Google Flow CLI 须本机登录个人 `gflow` 账号并在 `server/.env` 填入个人 `GFLOW_PROFILE` / `GFLOW_PROJECT_ID`，否则可直接使用国内多引擎或本地 FFmpeg 兜底；
-   - `EMBEDDING_PROVIDER=auto`：优先使用 `EMBEDDING_API_KEY`（SiliconFlow 云端 `BAAI/bge-m3`），余额不足/异常时 `rag.search` 自动降级为空结果不抛 500，否则回落本地 `EMBEDDING_MODEL_PATH`。
+   - `EMBEDDING_PROVIDER=auto`：优先使用 `EMBEDDING_API_KEY`（SiliconFlow 云端 `BAAI/bge-m3`），余额不足/异常时 `rag.search` 自动降级为空结果不抛 500，否则回落本地 `EMBEDDING_MODEL_PATH`；
+   - **本地 INT8 ONNX 意图路由器（`server/app/services/onnx_router.py`）**：`server/models/intent_router/{customer,ops}/` 存放 `BAAI/bge-base-zh-v1.5` Selective-INT8（`QUInt8` + `per_channel=True`）模型（146 MB，本机 CPU P50=63ms，缺失依赖或模型时自动回落规则引擎）；`intent.detect_hybrid()` / `ops_intent.detect_hybrid()` 实现 L0 规则 → L1 ONNX + 温度校准 → L2 门控，保留纯函数 `detect()` 100% 向后兼容；并新增 SSE 真流式接口 `POST /api/ops/ask/stream` 与 `POST /api/chat/send/stream`（`router → cards/citations → token → done`）；评测报告见 `server/evals/intent_router_eval_report.md`。
 4. **视觉特征提取 (`server/app/services/image_analysis.py`)**：默认走纯 PIL/NumPy 确定性算法（颜色量化、背景平坦度、主体边界框，零 API 成本），仅在配置 VLM 时补全语义标签。
 5. **高风险审批图边界 (`server/app/agent/approval_graph.py`)**：完整跑通 LangGraph `interrupt()` + `Command(resume)` 断点审批流，当前 `_execute_or_reject()` 仅返回执行/驳回状态，不直接修改业务订单表；如需接入真实写库操作，需先确认业务影响并补充事务与单测。
 6. **Agent 可观测性 (`server/app/services/llm_trace.py`)**：使用内存 `deque(maxlen=500)` + JSONL 落盘为 `AgentMonitor.vue` 提供实时 P50/P95、Token、缓存命中率与熔断器状态；同时支持 LangSmith 追踪。

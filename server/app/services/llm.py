@@ -19,7 +19,7 @@ import logging
 import random
 import threading
 import time
-from typing import Any, TypeVar
+from typing import Any, AsyncIterator, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -639,3 +639,82 @@ async def chat_structured(
             )
 
     raise LLMError(f"结构化输出未通过 {schema.__name__} 校验: {last_err}") from last_err
+
+
+async def chat_stream(
+    messages: list[dict[str, Any]],
+    *,
+    temperature: float = 0.5,
+    max_tokens: int = 800,
+    timeout: float = 60.0,
+    scene: str = "llm_stream",
+    route: str = "",
+) -> AsyncIterator[str]:
+    """OpenAI 兼容 SSE 流式补全（复用熔断器与主备模型切换，逐 Token 实时 yield 文本）。"""
+    if not is_configured():
+        raise LLMNotConfigured("未配置 LLM_API_KEY")
+
+    candidates: list[tuple[str, str, str, bool]] = []
+    if _PRIMARY_BREAKER.allow_request():
+        candidates.append((settings.LLM_MODEL, settings.LLM_BASE_URL.rstrip("/"), settings.LLM_API_KEY, True))
+    if settings.llm_fallback_configured:
+        candidates.append((settings.LLM_FALLBACK_MODEL, settings.llm_fallback_base_url, settings.llm_fallback_api_key, False))
+    if not candidates:
+        candidates.append((settings.LLM_MODEL, settings.LLM_BASE_URL.rstrip("/"), settings.LLM_API_KEY, True))
+
+    last_err: Exception | None = None
+    for model, base_url, api_key, is_primary in candidates:
+        t0 = time.perf_counter()
+        emitted = False
+        url = f"{base_url}/chat/completions"
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        body = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": True,
+        }
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                async with client.stream("POST", url, headers=headers, json=body) as resp:
+                    resp.raise_for_status()
+                    async for raw_line in resp.aiter_lines():
+                        line = (raw_line or "").strip()
+                        if not line or not line.startswith("data:"):
+                            continue
+                        data_str = line[5:].strip()
+                        if data_str == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(data_str)
+                        except json.JSONDecodeError:
+                            continue
+                        choices = chunk.get("choices") or []
+                        if not choices:
+                            continue
+                        delta = (choices[0].get("delta") or {}).get("content") or ""
+                        if delta:
+                            emitted = True
+                            yield str(delta)
+            if is_primary:
+                _PRIMARY_BREAKER.record_success()
+            llm_trace.record_trace(
+                scene=scene,
+                route=route or "stream",
+                model=model,
+                fallback_used=not is_primary,
+                latency_ms=(time.perf_counter() - t0) * 1000.0,
+                status="ok",
+            )
+            return
+        except Exception as exc:  # noqa: BLE001
+            last_err = exc
+            if is_primary:
+                _PRIMARY_BREAKER.record_failure()
+            logger.warning("llm.chat_stream failed (model=%s): %s", model, exc)
+            if emitted:
+                return
+            continue
+
+    raise LLMError(f"流式模型调用失败: {last_err}") from last_err

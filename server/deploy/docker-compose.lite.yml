@@ -47,10 +47,12 @@ services:
       DB_PORT: "3306"
       EMBEDDING_PROVIDER: cloud
       FFMPEG_PATH: ffmpeg
+      INTENT_ROUTER_ENABLED: "true"
     volumes:
       - ../data:/app/data
       - ../media:/app/media
       - ../uploads:/app/uploads
+      - ../models:/app/models:ro
     depends_on:
       mysql:
         condition: service_healthy

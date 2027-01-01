@@ -270,3 +270,148 @@ def match_products_multi(
 def needs_product_context(intent: str) -> bool:
     """这些意图必须知道是哪件商品，否则答不了。"""
     return intent in ("stock", "price", "spec")
+
+
+# ---------------- 三级漏斗混合路由（L0 规则 → L1 本地 INT8 ONNX → L2 置信度门控） ----------------
+
+_SOCIAL_EXACT = {
+    "你好", "您好", "在吗", "在么", "在不在", "有人吗", "哈喽", "hello", "hi",
+    "谢谢", "多谢", "感谢", "辛苦了", "辛苦啦", "拜拜", "再见", "转人工", "人工客服",
+}
+_NEGATION_TRAP_WORDS = ("不是", "不要", "不用", "别", "并非", "没说", "不只是", "不止", "不想", "不关心")
+_ORDER_CANCEL_HINTS = ("取消", "撤回", "撤销", "作废", "关掉", "不想要", "拍错")
+_ORDER_ADDR_HINTS = ("改地址", "改一下地址", "换地址", "收货地址", "收件人", "手机号", "新小区", "电话写错")
+
+
+def _extract_order_action_signals(question: str) -> tuple[bool, bool]:
+    q = (question or "").strip()
+    wants_addr = any(w in q for w in _ORDER_ADDR_HINTS)
+    wants_cancel = any(w in q for w in _ORDER_CANCEL_HINTS)
+    return wants_addr, wants_cancel
+
+
+def detect_hybrid(
+    question: str,
+    *,
+    prev_context: str = "",
+    confidence_threshold: float | None = None,
+) -> dict[str, object]:
+    """混合意图路由：保留 L0 确定性规则，长尾/否定/隐式/多轮省略交由本地 INT8 ONNX。
+
+    返回值包含：
+    - `intent`: 最终给下游使用的标准意图（stock/price/spec/logistics/aftersale/social/knowledge）
+    - `rawLabel`: 路由器原始标签（额外含 order_action）
+    - `source`: l0_rule | l1_onnx | rule_fallback | l2_low_conf_rule
+    - `confidence`: 校准后置信度（0~1）
+    - `latencyMs`: 路由耗时（毫秒）
+    - `wantsAddrHint` / `wantsCancelHint`: 若识别为 order_action，辅助下游打开改地址/取消卡分支
+    """
+    q = (question or "").strip()
+    if not q:
+        return {
+            "intent": "knowledge",
+            "rawLabel": "knowledge",
+            "source": "l0_rule",
+            "confidence": 1.0,
+            "latencyMs": 0.0,
+            "wantsAddrHint": False,
+            "wantsCancelHint": False,
+        }
+
+    # L0：极简寒暄 / 明确转人工 / 精确单号查物流 → <1ms 毫秒直出
+    compact = re.sub(r"[\s,，。！!？?~～.、…]+", "", q).lower()
+    if compact in _SOCIAL_EXACT:
+        return {
+            "intent": "social",
+            "rawLabel": "social",
+            "source": "l0_rule",
+            "confidence": 1.0,
+            "latencyMs": 0.0,
+            "wantsAddrHint": False,
+            "wantsCancelHint": False,
+        }
+
+    rule_intent = detect(q)
+    has_negation_trap = any(w in q for w in _NEGATION_TRAP_WORDS)
+    has_explicit_rule_hit = rule_intent != "knowledge" or any(h in q for h in KNOWLEDGE_HINTS)
+
+    # 非否定陷阱且非短省略追问且规则命中非常明确时，先查 ONNX 是否启用：
+    # 若仅是短促高确定单查（无否定词），L0 直接秒过；若含否定/隐式/规则未命中则一定过 L1 ONNX！
+    short_ellipsis = bool(prev_context.strip()) and len(q) <= 14
+    if has_explicit_rule_hit and not has_negation_trap and not short_ellipsis and rule_intent in ("stock", "price", "spec", "logistics", "aftersale", "social"):
+        # 若只是「有吗/有嘛」等宽泛词，还是让 ONNX 复核一次更稳
+        ambiguous_stock = rule_intent == "stock" and any(w in q for w in ("有吗", "有嘛")) and not any(w in q for w in ("货", "库存", "现货", "剩"))
+        if not ambiguous_stock:
+            wa, wc = _extract_order_action_signals(q)
+            return {
+                "intent": rule_intent,
+                "rawLabel": "order_action" if (wa or wc) else rule_intent,
+                "source": "l0_rule",
+                "confidence": 0.99,
+                "latencyMs": 0.0,
+                "wantsAddrHint": wa,
+                "wantsCancelHint": wc,
+            }
+
+    # L1：本地 INT8 ONNX 推理（温度缩放置信度校准）
+    try:
+        from app.config import settings
+        from app.services import onnx_router
+
+        thr = float(confidence_threshold if confidence_threshold is not None else getattr(settings, "INTENT_ROUTER_CONFIDENCE_THRESHOLD", 0.72))
+        pred = onnx_router.predict_customer(q, prev_context=prev_context)
+    except Exception:  # noqa: BLE001
+        pred = None
+        thr = 0.72
+
+    if not pred:
+        wa, wc = _extract_order_action_signals(q)
+        return {
+            "intent": rule_intent,
+            "rawLabel": rule_intent,
+            "source": "rule_fallback",
+            "confidence": 0.5,
+            "latencyMs": 0.0,
+            "wantsAddrHint": wa,
+            "wantsCancelHint": wc,
+        }
+
+    raw_lb = str(pred.get("label") or "knowledge")
+    conf = float(pred.get("confidence") or 0.0)
+    lat = float(pred.get("latency_ms") or 0.0)
+
+    if conf < thr:
+        wa, wc = _extract_order_action_signals(q)
+        return {
+            "intent": rule_intent,
+            "rawLabel": raw_lb,
+            "source": "l2_low_conf_rule",
+            "confidence": conf,
+            "latencyMs": lat,
+            "wantsAddrHint": wa,
+            "wantsCancelHint": wc,
+            "top2": pred.get("top2", []),
+        }
+
+    wa, wc = _extract_order_action_signals(q)
+    mapped_intent = raw_lb
+    if raw_lb == "order_action":
+        if not (wa or wc):
+            # 没有明确取消词时，默认倾向改地址/核单提示
+            if any(w in q for w in ("换", "改", "错", "小区", "电话", "号", "名字", "地址")):
+                wa = True
+            else:
+                wc = True
+        mapped_intent = "logistics"
+
+    return {
+        "intent": mapped_intent,
+        "rawLabel": raw_lb,
+        "source": "l1_onnx",
+        "confidence": conf,
+        "latencyMs": lat,
+        "wantsAddrHint": wa,
+        "wantsCancelHint": wc,
+        "modelFile": pred.get("model_file", ""),
+        "top2": pred.get("top2", []),
+    }

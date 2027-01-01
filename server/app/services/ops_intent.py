@@ -155,3 +155,117 @@ def parse_limit(question: str, default: int = 5, cap: int = 20) -> int:
     if not m:
         return default
     return max(1, min(int(m.group(1)), cap))
+
+
+# ---------------- 运营端三级漏斗混合路由（L0 规则 → L1 本地 INT8 ONNX → L2 门控） ----------------
+
+_OPS_NEGATION_WORDS = ("不是", "不要", "不用", "别", "并非", "不止", "不只")
+
+
+def detect_hybrid(
+    question: str,
+    *,
+    matched_product_count: int = 0,
+    prev_context: str = "",
+    confidence_threshold: float | None = None,
+) -> dict[str, object]:
+    """混合运营意图路由：保持纯函数 `detect()` 不变，增强隐式口语/否定陷阱/隐式多跳识别。"""
+    q = (question or "").strip()
+    if not q:
+        return {
+            "intent": "overview",
+            "isMultiHop": False,
+            "source": "l0_rule",
+            "confidence": 1.0,
+            "latencyMs": 0.0,
+        }
+
+    rule_kind = detect(q)
+    rule_multi = is_multi_hop(q, matched_product_count=matched_product_count)
+    has_neg = any(w in q for w in _OPS_NEGATION_WORDS)
+
+    # 极简明确寒暄/自我介绍/纯顾客拒接 → L0 直接毫秒拦截
+    if rule_kind in ("about", "unsupported") and not has_neg:
+        return {
+            "intent": rule_kind,
+            "isMultiHop": False,
+            "source": "l0_rule",
+            "confidence": 1.0,
+            "latencyMs": 0.0,
+        }
+
+    # 明确显式多跳（含两个及以上关键词/多商品/顺便）且无否定词 → L0 直接升级 ReAct
+    if rule_multi and not has_neg:
+        return {
+            "intent": "multi_hop",
+            "isMultiHop": True,
+            "source": "l0_rule",
+            "confidence": 0.98,
+            "latencyMs": 0.0,
+        }
+
+    # 其余（单品模糊、隐式无关键词、否定转折、隐式多跳、多轮短追问）交给 L1 INT8 ONNX
+    try:
+        from app.config import settings
+        from app.services import onnx_router
+
+        thr = float(confidence_threshold if confidence_threshold is not None else getattr(settings, "INTENT_ROUTER_CONFIDENCE_THRESHOLD", 0.72))
+        pred = onnx_router.predict_ops(q, prev_context=prev_context)
+    except Exception:  # noqa: BLE001
+        pred = None
+        thr = 0.72
+
+    if not pred:
+        return {
+            "intent": rule_kind,
+            "isMultiHop": rule_multi,
+            "source": "rule_fallback",
+            "confidence": 0.5,
+            "latencyMs": 0.0,
+        }
+
+    lb = str(pred.get("label") or rule_kind)
+    conf = float(pred.get("confidence") or 0.0)
+    lat = float(pred.get("latency_ms") or 0.0)
+    if conf < thr:
+        return {
+            "intent": rule_kind,
+            "isMultiHop": rule_multi,
+            "source": "l2_low_conf_rule",
+            "confidence": conf,
+            "latencyMs": lat,
+            "top2": pred.get("top2", []),
+        }
+
+    if lb == "guard_reject":
+        mapped = "unsupported" if any(w in q for w in ("退", "改", "快递", "发什么", "便宜", "买", "补发", "坏了")) else "about"
+        return {
+            "intent": mapped,
+            "isMultiHop": False,
+            "source": "l1_onnx",
+            "confidence": conf,
+            "latencyMs": lat,
+            "modelFile": pred.get("model_file", ""),
+            "top2": pred.get("top2", []),
+        }
+
+    if lb == "multi_hop":
+        return {
+            "intent": "multi_hop",
+            "isMultiHop": True,
+            "source": "l1_onnx",
+            "confidence": conf,
+            "latencyMs": lat,
+            "modelFile": pred.get("model_file", ""),
+            "top2": pred.get("top2", []),
+        }
+
+    return {
+        "intent": lb,
+        "isMultiHop": False,
+        "source": "l1_onnx",
+        "confidence": conf,
+        "latencyMs": lat,
+        "modelFile": pred.get("model_file", ""),
+        "top2": pred.get("top2", []),
+    }

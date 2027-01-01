@@ -83,6 +83,14 @@ class Settings:
     }
     POSTGRES_CHECKPOINT_URI = os.getenv("POSTGRES_CHECKPOINT_URI", "").strip()
 
+    # ---- 本地 INT8 ONNX 轻量意图路由器（L0 规则 → L1 ONNX → L2 门控）----
+    INTENT_ROUTER_ENABLED = os.getenv("INTENT_ROUTER_ENABLED", "true").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+    INTENT_ROUTER_CUSTOMER_DIR = os.getenv("INTENT_ROUTER_CUSTOMER_DIR", "").strip()
+    INTENT_ROUTER_OPS_DIR = os.getenv("INTENT_ROUTER_OPS_DIR", "").strip()
+    INTENT_ROUTER_CONFIDENCE_THRESHOLD = float(os.getenv("INTENT_ROUTER_CONFIDENCE_THRESHOLD", "0.72"))
+
     # ---- 统一对象存储 OSS (local | s3；支持阿里云 OSS / 七牛云 Kodo / MinIO 预签名直传) ----
     STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "local").strip().lower()
     OSS_ENDPOINT = os.getenv("OSS_ENDPOINT", "").strip()

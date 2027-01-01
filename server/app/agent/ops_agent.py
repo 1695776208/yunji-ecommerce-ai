@@ -128,7 +128,8 @@ async def run_ops_agent(
     """运行运营 ReAct 多工具 Agent，返回结构化答案、调用轨迹、工具卡片与观测元数据。"""
     t0 = time.perf_counter()
     q = (question or "").strip()
-    kind = ops_intent.detect(q)
+    route_info = ops_intent.detect_hybrid(q)
+    kind = str(route_info["intent"])
     if kind == "about":
         return {
             "answer": (

@@ -1,0 +1,76 @@
+{
+  "task": "ecommerce_ops",
+  "version": "v2_base",
+  "base_model": "BAAI/bge-base-zh-v1.5",
+  "labels": [
+    "alerts",
+    "orders",
+    "reviews",
+    "stock",
+    "product",
+    "overview",
+    "multi_hop",
+    "guard_reject"
+  ],
+  "label2id": {
+    "alerts": 0,
+    "orders": 1,
+    "reviews": 2,
+    "stock": 3,
+    "product": 4,
+    "overview": 5,
+    "multi_hop": 6,
+    "guard_reject": 7
+  },
+  "id2label": {
+    "0": "alerts",
+    "1": "orders",
+    "2": "reviews",
+    "3": "stock",
+    "4": "product",
+    "5": "overview",
+    "6": "multi_hop",
+    "7": "guard_reject"
+  },
+  "max_length": 128,
+  "temperature": 0.5209,
+  "confidence_threshold": 0.72,
+  "high_confidence_threshold": 0.86,
+  "model_file": "model_int8.onnx",
+  "sizes_mb": {
+    "fp32": 390.44,
+    "int8": 146.38
+  },
+  "calibration": {
+    "val_ece_raw": 0.1201,
+    "val_ece_calibrated": 0.0172
+  },
+  "val_best_macro_f1": 0.9713,
+  "hard_test_metrics": {
+    "onnx_fp32": {
+      "accuracy": 0.8049,
+      "macro_f1": 0.7873,
+      "size_mb": 390.44
+    },
+    "onnx_int8": {
+      "accuracy": 0.7805,
+      "macro_f1": 0.765,
+      "size_mb": 146.38
+    },
+    "int8_f1_drop_pp": 2.23,
+    "onnx_int8_naive": {
+      "accuracy": 0.7236,
+      "macro_f1": 0.7246,
+      "ece": 0.2392
+    }
+  },
+  "data_counts": {
+    "train": 984,
+    "val": 176,
+    "hard_test": 123
+  },
+  "train_seconds": 198.6,
+  "naive_int8_f1": 0.7246,
+  "selective_int8_f1": 0.765,
+  "quant_strategy": "selective_matmul_pc_quint8"
+}
