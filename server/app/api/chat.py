@@ -1088,8 +1088,8 @@ async def send_chat_stream(payload: ChatSendIn, request: Request, db: Session = 
         try:
             route_info = intent.detect_hybrid(question)
             yield f"event: router\ndata: {json.dumps(route_info, ensure_ascii=False)}\n\n"
-            resp_obj = await send(payload, request, db)
-            body = json.loads(resp_obj.body.decode("utf-8"))
+            resp_obj = await send_message(payload, request, db)
+            body = json.loads(resp_obj.body.decode("utf-8")) if hasattr(resp_obj, "body") else resp_obj
             data = body.get("data") or {}
             citations = data.get("citations") or []
             if citations:
