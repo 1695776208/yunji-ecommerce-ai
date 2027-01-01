@@ -17,4 +17,4 @@ langgraph-checkpoint>=4.1.0
 langgraph-prebuilt>=1.1.0
 # Local INT8 ONNX intent router (zero PyTorch inference dependency)
 onnxruntime>=1.20.0
-tokenizers>=0.20.0
+tokenizers>=0.20.0,<1.0.0
