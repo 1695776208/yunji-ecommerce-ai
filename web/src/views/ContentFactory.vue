@@ -584,40 +584,44 @@
       />
     </el-dialog>
 
-    <!-- 生成历史抽屉（仅保留 Google Flow 精品成片） -->
-    <el-drawer v-model="historyVisible" title="生成历史（Google Flow 成片）" size="460px">
-      <div v-for="task in pagedHistoryTasks" :key="task.id" class="history-item">
-        <div style="display: flex; gap: 12px">
-          <el-image :src="task.cover" style="width: 62px; height: 82px; border-radius: 8px; flex: none" fit="cover" />
-          <div style="flex: 1; min-width: 0">
-            <div style="font-weight: 600; font-size: 13px">{{ task.productTitle }}</div>
-            <div class="muted" style="font-size: 12px; margin: 4px 0">
-              {{ task.createdAt }} · {{ task.duration }}s
+    <!-- 海报生成历史抽屉（按商品汇总展示阿里云 OSS 商业海报资产） -->
+    <el-drawer v-model="historyVisible" title="海报生成历史（阿里云 OSS 资产库）" size="480px">
+      <div v-for="grp in pagedPosterHistoryGroups" :key="grp.productId" class="history-item">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px">
+          <div style="min-width: 0; flex: 1">
+            <div style="font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+              {{ grp.productTitle }}
             </div>
-            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
-              <el-tag
-                :type="task.status === '已完成' ? 'success' : task.status === '失败' ? 'danger' : 'warning'"
-                size="small"
-              >{{ task.status }}</el-tag>
-              <el-tag type="primary" size="small" effect="light">Google Flow</el-tag>
+            <div class="muted" style="font-size: 12px; margin-top: 2px">
+              {{ grp.createdAt }} · 共 {{ grp.posters.length }} 张海报
             </div>
           </div>
+          <el-tag type="primary" size="small" effect="light">Google Flow</el-tag>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px">
+          <el-image
+            v-for="p in grp.posters.slice(0, 3)"
+            :key="p.id"
+            :src="p.imageUrl"
+            :preview-src-list="grp.posters.map((x: any) => x.imageUrl)"
+            style="width: 100%; aspect-ratio: 3 / 4; border-radius: 6px; border: 1px solid #e2e8f0"
+            fit="cover"
+          />
         </div>
         <div style="display: flex; gap: 12px; margin-top: 8px">
-          <el-button v-if="task.output" link type="primary" size="small" @click="playVideo(task)">播放成片</el-button>
-          <el-button link type="primary" size="small" @click="$router.push('/storyboard/' + (task.storyboardId || task.id))">在视频工厂打开</el-button>
+          <el-button link type="primary" size="small" @click="jumpToHistoryProduct(grp.productId)">切换到该商品管理海报</el-button>
         </div>
       </div>
       <TablePager
-        v-if="tasks.length > historyPageSize"
+        v-if="posterHistoryGroups.length > historyPageSize"
         v-model:page="historyPage"
         v-model:pageSize="historyPageSize"
-        :total="tasks.length"
+        :total="posterHistoryGroups.length"
         :page-sizes="[6, 12, 24]"
         compact
-        label="条记录"
+        label="组商品海报"
       />
-      <el-empty v-if="!tasks.length" description="暂无历史成片记录" :image-size="80" />
+      <el-empty v-if="!posterHistoryGroups.length" description="暂无历史海报记录" :image-size="80" />
     </el-drawer>
 
     <!-- 成片播放 -->
@@ -812,28 +816,54 @@ const pagedPosters = computed(() => {
 
 const products = ref<Product[]>([])
 const tasks = ref<VideoTask[]>([])
+const allHistoryPosters = ref<any[]>([])
 const historyVisible = ref(false)
 const historyPage = ref(1)
 const historyPageSize = ref(6)
 const playerVisible = ref(false)
 const playing = ref<VideoTask | null>(null)
-const pagedHistoryTasks = computed(() => {
+const posterHistoryGroups = computed(() => {
+  const byProd = new Map<string, { productId: string; productTitle: string; createdAt: string; posters: any[] }>()
+  for (const p of allHistoryPosters.value) {
+    const pid = String(p.productId || p.product_id || '')
+    if (!pid) continue
+    if (!byProd.has(pid)) {
+      const matched = products.value.find((x) => x.id === pid)
+      byProd.set(pid, {
+        productId: pid,
+        productTitle: matched?.title || p.title || pid,
+        createdAt: p.createdAt || p.created_at || '',
+        posters: [],
+      })
+    }
+    byProd.get(pid)!.posters.push({
+      id: p.id,
+      title: p.title,
+      imageUrl: p.imageUrl || p.image_url,
+    })
+  }
+  return Array.from(byProd.values())
+})
+const pagedPosterHistoryGroups = computed(() => {
   const start = (historyPage.value - 1) * historyPageSize.value
-  return tasks.value.slice(start, start + historyPageSize.value)
+  return posterHistoryGroups.value.slice(start, start + historyPageSize.value)
 })
 async function openHistory() {
   historyVisible.value = true
   if (IS_MOCK) return
   try {
-    const t = await api<never>('/video-tasks')
-    tasks.value = adaptVideoTasks(t)
+    const list = await api<any[]>('/posters?limit=100')
+    allHistoryPosters.value = Array.isArray(list) ? list : []
   } catch {
     // ignore
   }
 }
-function playVideo(t: VideoTask) {
-  playing.value = t
-  playerVisible.value = true
+function jumpToHistoryProduct(productId: string) {
+  const found = products.value.find((p) => p.id === productId)
+  if (found) {
+    selectedProduct.value = found
+    historyVisible.value = false
+  }
 }
 const selectedProduct = ref<Product>(mockProducts[0])
 const picked = ref<string[]>(['小红书', '抖音'])
