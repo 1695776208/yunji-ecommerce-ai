@@ -4,7 +4,7 @@
       <div class="brand">
         <div class="brand-logo">云</div>
         <div class="brand-text">
-          <div class="brand-name">云集优选</div>
+          <div class="brand-name">云库存优选</div>
           <div class="brand-sub">AI 电商运营中台</div>
         </div>
       </div>
@@ -51,7 +51,7 @@
           </button>
           <span class="env-tag">
             <span class="env-dot" :class="{ off: !online }" />
-            {{ online ? '云集 AI 引擎在线' : '后端离线' }}
+            {{ online ? '云库存 AI 引擎在线' : '后端离线' }}
           </span>
           <div class="user">
             <div class="avatar">运</div>

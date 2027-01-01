@@ -34,8 +34,8 @@
         <el-table-column label="商品信息" min-width="280">
           <template #default="{ row }">
             <div style="display: flex; align-items: center; gap: 10px">
-              <el-image :src="row.image" style="width: 46px; height: 46px; border-radius: 6px" fit="cover" />
-              <div>
+              <el-image :src="row.image" style="width: 46px; height: 46px; min-width: 46px; flex-shrink: 0; border-radius: 6px" fit="cover" />
+              <div style="min-width: 0; flex: 1">
                 <div style="font-weight: 600">{{ row.title }}</div>
                 <div class="muted" style="font-size: 12px">
                   {{ row.id }} · {{ row.source }}
@@ -65,7 +65,7 @@
             <el-tag :type="row.status === '在售' ? 'success' : 'info'" size="small">{{ row.status }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column label="操作" width="180">
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
             <el-button link type="primary" size="small" @click="$router.push('/content')">生成内容</el-button>
